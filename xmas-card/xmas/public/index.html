@@ -1,0 +1,28 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tạo thiệp Giáng sinh</title><link rel="stylesheet" href="/style.css">
+<canvas id="snow"></canvas><main><h1>Gửi một đêm Giáng sinh</h1>
+<form id="f"><input class="w" name="title" maxlength="80" placeholder="Tên người nhận / tiêu đề" required>
+<textarea class="w" name="message" maxlength="600" rows="4" placeholder="Lời chúc Giáng sinh" required></textarea>
+<div id="bgs"></div><div id="preview"><h2></h2><p></p></div>
+<div id="items"></div><button type="button" id="add">+ Thêm ảnh</button>
+<select class="w" name="tree"><option value="0">Tự chuyển qua mọi mẫu cây</option><option value="1">Cây hạt xoắn ốc</option><option value="2">Rừng thông</option><option value="3">Cây pha lê</option></select>
+<select class="w" name="style" aria-label="Kiểu thiệp"><option value="1">Kiểu 1: giao diện hiện tại</option><option value="2">Kiểu 2: cây thông động và nơ trắng</option></select>
+<input class="w" name="slug" placeholder="Đường dẫn riêng (không bắt buộc)">
+<button class="w" id="go">Tạo thiệp & Lấy link</button></form><div id="out"></div></main>
+<script>
+const $=s=>document.querySelector(s);let bg='';
+function pick(n,el){bg=n;document.querySelectorAll('#bgs img').forEach(i=>i.classList.toggle('on',i===el));$('#preview').style.backgroundImage=`url("/admin-bg/${n}")`}
+fetch('/api/backgrounds').then(r=>r.json()).then(l=>l.forEach((n,i)=>{const m=new Image();m.src='/admin-bg/'+n;m.onclick=()=>pick(n,m);$('#bgs').append(m);if(!i)pick(n,m)}));
+$('#f').oninput=()=>{$('#preview h2').textContent=$('[name=title]').value;$('#preview p').textContent=$('[name=message]').value};
+$('#add').onclick=()=>{if($('#items').children.length>=20)return;const d=document.createElement('div');d.className='row';
+d.innerHTML='<img alt=""><input type="file" accept="image/jpeg,image/png,image/webp,image/gif"><input type="text" maxlength="80" placeholder="Kỷ niệm nhé"><button type="button">✕</button>';
+const [img,file,,del]=d.children;file.onchange=()=>{URL.revokeObjectURL(img.src);if(file.files[0])img.src=URL.createObjectURL(file.files[0])};del.onclick=()=>d.remove();$('#items').append(d)};
+$('#add').click();
+$('#f').onsubmit=async e=>{e.preventDefault();const fd=new FormData($('#f'));fd.set('bg',bg);
+for(const d of $('#items').children){const [,file,cap]=d.children;if(file.files[0]){fd.append('photos',file.files[0]);fd.append('captions',cap.value)}}
+$('#go').disabled=true;try{const r=await fetch('/api/cards',{method:'POST',body:fd}),j=await r.json();if(!r.ok)throw Error(j.error);
+const url=location.origin+'/'+j.slug;$('#out').innerHTML='<input class="w" readonly><button>Sao chép link</button> <button>Xem ngay</button>';
+const [i,c,v]=$('#out').children;i.value=url;c.onclick=()=>{i.select();navigator.clipboard?navigator.clipboard.writeText(url):document.execCommand('copy');c.textContent='Đã sao chép'};v.onclick=()=>location.href=url}
+catch(x){$('#out').textContent=x.message}$('#go').disabled=false};
+const c=$('#snow'),g=c.getContext('2d'),F=Array.from({length:90},()=>[Math.random(),Math.random(),Math.random()*2+1]);
+(function snow(){c.width=innerWidth;c.height=innerHeight;g.fillStyle='#fff8';for(const p of F){p[1]=(p[1]+p[2]*4e-4)%1;g.beginPath();g.arc(p[0]*c.width,p[1]*c.height,p[2],0,7);g.fill()}requestAnimationFrame(snow)})();
+</script>

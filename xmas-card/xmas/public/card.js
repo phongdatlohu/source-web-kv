@@ -1,0 +1,258 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+const $ = s => document.querySelector(s), R = Math.random, TAU = Math.PI * 2;
+const res = await fetch('/api/cards/' + encodeURIComponent(location.pathname.slice(1)));
+const card = await res.json();
+if (!res.ok) { document.body.textContent = card.error; throw Error(card.error); }
+
+const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene(), world = new THREE.Group();
+scene.background = new THREE.Color(0x030716); scene.add(world);
+// Card and photos live in their own scene, drawn after bloom so they stay sharp.
+const top = new THREE.Scene(), front = new THREE.Group(); top.add(front);
+const small = Math.min(innerWidth, innerHeight) < 700;
+let opened = null, particleMode = true, gather = 0;
+const cam = new THREE.PerspectiveCamera(55, 1, .1, 300); cam.position.set(0, 1, 18);
+const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true; ctl.enablePan = false; ctl.minDistance = 8; ctl.maxDistance = 35;
+const fx = new EffectComposer(renderer); if (small) fx.setPixelRatio(1); fx.addPass(new RenderPass(scene, cam));
+fx.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .7, .4, .25));
+const resize = () => { cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 75 : 55; cam.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); fx.setSize(innerWidth, innerHeight); };
+addEventListener('resize', resize); resize();
+
+function points(n, fn, size) {
+  const g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), c = new Float32Array(n * 3), col = new THREE.Color();
+  for (let i = 0; i < n; i++) { const [x, y, z, k = 0xffffff] = fn(i, i / n); p.set([x, y, z], i * 3); col.set(k).toArray(c, i * 3); }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  const o = new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  o.frustumCulled = false; return o;
+}
+const box = (w, h, d) => [(R() - .5) * w, (R() - .5) * h, (R() - .5) * d];
+scene.add(points(1500, () => { const v = new THREE.Vector3().randomDirection().multiplyScalar(120); return [v.x, v.y, v.z]; }, .5));
+const snow = [[900, .08, 1], [500, .15, 1.8]].map(([n, s, v]) => { const o = points(n, () => box(40, 24, 30), s); o.userData.v = v; scene.add(o); return o; });
+
+const N = innerWidth < 700 ? 4000 : 8000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
+const spiral = (i, t) => { const a = t * TAU * 14 + (i % 3) * TAU / 3, r = (1 - t) * 4.5 + R() * .25; return [Math.cos(a) * r, t * 10 - 5, Math.sin(a) * r, pick(i)]; };
+const TREES = [[0, 0, 1], [-6, -2, .7], [6, -3, .75], [-3, -6, .55], [3.5, -7, .6]];
+const forest = (i, t) => {
+  if (i % 6 === 0) return [(R() - .5) * 22, -5 + R() * .2, (R() - .7) * 16, 0xbfd8ff];
+  const [x, z, s] = TREES[i % 5], h = R(), a = R() * TAU;
+  if (i % 7 === 0) { const b = h * TAU * 5, r = (1 - h) * 3.2 * s; return [x + Math.cos(b) * r, -5 + h * 9 * s, z + Math.sin(b) * r, pick(i)]; }
+  const r = (1 - h) * 3 * s * (1 - (h * 5 % 1) * .5) * Math.sqrt(R());
+  return [x + Math.cos(a) * r, -5 + h * 9 * s, z + Math.sin(a) * r, 0x2fbf80];
+};
+const rings = (i) => { if (i % 8 === 0) return [...box(13, 11, 13), pick(i >> 3)]; const k = i % 12, a = R() * TAU, r = 4.8 - k * .38; return [Math.cos(a) * r, k * .85 - 5, Math.sin(a) * r, k % 2 ? 0x8fd8ff : 0xffe2a0]; };
+const dust = () => [(R() - .5) * 44, (R() - .5) * 30, -6 - R() * 14, R() < .12 ? 0x8fa6d8 : 0x1c2748];
+const burst = () => [...box(30, 20, 20), pick(R() * 4 | 0)];
+
+const bowTree = (i, t) => {
+  const a = R() * TAU, r = (1 - t) * 4.6 * (1 - (t * 7 % 1) * .35) * (.55 + .45 * Math.sqrt(R()));
+  return [Math.cos(a) * r, t * 10 - 5, Math.sin(a) * r, i % 11 === 0 ? 0xffffff : i % 7 === 0 ? 0xffd27a : 0x35d39a];
+};
+const shapes = [spiral, forest, rings, dust, burst, bowTree].map(f => points(N, f, .09).geometry);
+const cloud = points(N, () => [0, -5, 0], .09); world.add(cloud);
+const star = new THREE.Mesh(new THREE.OctahedronGeometry(.55), new THREE.MeshBasicMaterial({ color: 0xffe08a })); star.position.y = 5.5; world.add(star);
+
+const isBows = card.style === 2;
+if (isBows) { scene.background.set(0x061235); particleMode = false; }
+const bowCanvas = document.createElement('canvas'); bowCanvas.width = bowCanvas.height = 128;
+const bg2 = bowCanvas.getContext('2d'); bg2.fillStyle = bg2.strokeStyle = '#fff'; bg2.shadowColor = '#cfe4ff'; bg2.shadowBlur = 10; bg2.lineWidth = 9; bg2.lineCap = 'round';
+bg2.beginPath();
+bg2.moveTo(64, 56); bg2.bezierCurveTo(10, 10, 10, 100, 64, 62); bg2.bezierCurveTo(118, 100, 118, 10, 64, 56);
+bg2.moveTo(60, 66); bg2.quadraticCurveTo(52, 92, 34, 112); bg2.moveTo(68, 66); bg2.quadraticCurveTo(76, 92, 94, 112);
+bg2.stroke(); bg2.beginPath(); bg2.arc(64, 60, 10, 0, TAU); bg2.fill();
+const bowMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(bowCanvas), color: 0xdddddd, transparent: true, depthWrite: false });
+const bows = Array.from({ length: isBows ? 18 : 0 }, (_, i) => {
+  const b = new THREE.Sprite(bowMat); b.userData = { h: i / 18, a: i * 2.4 }; b.scale.setScalar(.8 + (i % 3) * .2); world.add(b); return b;
+});
+
+function canvasPlane(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w * 128; c.height = h * 128;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  draw(c.getContext('2d'), c.width, c.height);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
+  m.userData.tex = tex; return m;
+}
+const load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+function wrap(g, text, x, y, max, lh) {
+  for (const para of text.split('\n')) { let line = '';
+    for (const ch of para.match(/\S+\s*/g) || ['']) { if (line && g.measureText(line + ch).width > max) { g.fillText(line, x, y); y += lh; line = ''; } line += ch; }
+    g.fillText(line, x, y, max); y += lh; }
+}
+const uniforms = { m: { value: 0 }, scale: { value: 1 }, size: { value: 1 } };
+const dotMat = new THREE.ShaderMaterial({ uniforms, vertexColors: true,
+  vertexShader: `attribute vec3 away; uniform float m, scale, size; varying vec3 vC;
+    void main() { vC = color; vec4 v = modelViewMatrix * vec4(mix(away, position, m), 1.);
+      gl_PointSize = size * scale / -v.z; gl_Position = projectionMatrix * v; }`,
+  fragmentShader: `varying vec3 vC; void main() { if (length(gl_PointCoord - .5) > .55) discard; gl_FragColor = vec4(vC, 1.); }` });
+function dots(source) {
+  const cols = small ? 48 : 72, rows = Math.round(cols * 3.5 / 3), c = document.createElement('canvas');
+  c.width = cols; c.height = rows;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(source, 0, 0, cols, rows);
+  const d = g.getImageData(0, 0, cols, rows).data, pos = [], col = [], away = [];
+  for (let i = 0; i < cols * rows; i++) {
+    pos.push(((i % cols + .5) / cols - .5) * 3, (.5 - (Math.floor(i / cols) + .5) / rows) * 3.5, 0);
+    col.push(d[i * 4] / 255, d[i * 4 + 1] / 255, d[i * 4 + 2] / 255); away.push(...box(8, 8, 4));
+  }
+  const geo = new THREE.BufferGeometry();
+  for (const [n, a] of [['position', pos], ['color', col], ['away', away]]) geo.setAttribute(n, new THREE.Float32BufferAttribute(a, 3));
+  uniforms.size.value = 3.3 / cols;
+  const o = new THREE.Points(geo, dotMat); o.frustumCulled = false; return o;
+}
+const bgImg = await load('/admin-bg/' + card.bg);
+const greet = canvasPlane(9, 7, (g, w, h) => {
+  if (bgImg) g.drawImage(bgImg, 0, 0, w, h);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 64px serif'; g.fillText(card.title, w / 2, 160, w - 120);
+  g.font = '34px serif'; wrap(g, card.message, w / 2, 250, w - 160, 44);
+});
+front.add(greet);
+const photos = await Promise.all(card.photos.map(async (p, i) => {
+  const img = await load(p.url);
+  const m = canvasPlane(3, 3.5, (g, w, h) => {
+    g.fillStyle = '#fffaf0'; g.roundRect(0, 0, w, h, 24); g.fill();
+    if (img) { const s = Math.min(img.width, img.height); g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 20, 20, w - 40, w - 40); }
+    g.fillStyle = '#23304f'; g.textAlign = 'center'; g.font = '28px cursive'; g.fillText(p.caption, w / 2, h - 30, w - 30);
+  });
+  m.userData = { x: ((i * .618) % 1 - .5) * 11, z: (i % 4) * 1.4 - 2, y: i * 14 / card.photos.length };
+  front.add(m);
+  if (img) { m.userData.src = p.url; m.userData.caption = p.caption; m.add(dots(m.material.map.image)); }
+  return m;
+}));
+
+const acts = [...(isBows ? [5] : card.tree ? [card.tree - 1] : [0, 1, 2]), 3, ...(photos.length ? [4] : [])];
+let act = 0, time = 0, fall = 0, playing = true;
+let leave = 0;
+const next = () => { act = (act + 1) % acts.length; time = 0; leave = 0; };
+// The card scene only advances through its own button while there are photos to reveal.
+const locked = () => acts[act] === 3 && photos.length > 0;
+$('#next').onclick = () => { if (!locked()) next(); };
+const unwrap = document.createElement('button'); unwrap.id = 'unwrap'; unwrap.textContent = '🎁 Mở quà'; unwrap.hidden = true;
+unwrap.onclick = () => { leave = .001; };
+document.body.append(unwrap);
+$('#play').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Dừng' : 'Phát'; };
+
+let audio, timer, note = 0;
+const TUNE = [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659, 0, 0, 0];
+const musicLabel = () => { $('#music').textContent = timer && audio?.state === 'running' ? 'Tắt nhạc' : 'Bật nhạc'; };
+function setMusic(on) {
+  if (!on) { clearInterval(timer); timer = 0; musicLabel(); return; }
+  if (!audio) { audio = new AudioContext(); audio.onstatechange = musicLabel; }
+  audio.resume(); musicLabel();
+  if (timer) return;
+  timer = setInterval(() => { if (audio.state !== 'running') return;
+    const f = TUNE[note++ % TUNE.length]; if (!f) return;
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    g.gain.setValueAtTime(.08, t); g.gain.exponentialRampToValueAtTime(.001, t + .5);
+    o.frequency.value = f; o.connect(g).connect(audio.destination); o.start(); o.stop(t + .5); }, 280);
+}
+$('#music').onclick = () => setMusic(!(timer && audio.state === 'running'));
+// Autoplay is tried on load; if the browser blocks it, the first click or key press resumes it.
+setMusic(true);
+for (const type of ['click', 'keydown']) addEventListener(type, () => audio.resume(), { once: true });
+
+const view = document.createElement('div'); view.id = 'view';
+view.innerHTML = '<figure><img alt=""><figcaption></figcaption></figure><button aria-label="Đóng">✕</button>';
+document.body.append(view);
+const fig = view.querySelector('figure');
+let from = '';
+function openPhoto(m) {
+  opened = m; ctl.enabled = false;
+  const v = m.getWorldPosition(new THREE.Vector3()).project(cam);
+  from = `translate(${v.x * innerWidth / 2}px, ${-v.y * innerHeight / 2}px) scale(.3)`;
+  const img = view.querySelector('img'); img.src = m.userData.src;
+  view.querySelector('figcaption').textContent = m.userData.caption;
+  fig.style.transform = from; fig.getBoundingClientRect();
+  view.classList.add('on'); fig.style.transform = 'none';
+}
+function closePhoto() {
+  if (!opened) return;
+  view.classList.remove('on'); fig.style.transform = from; opened = null; ctl.enabled = true;
+}
+view.onclick = e => { if (!fig.contains(e.target)) closePhoto(); };
+addEventListener('keydown', e => { if (e.key === 'Escape') closePhoto(); });
+const mode = document.createElement('button'); mode.textContent = 'Chế độ: Hạt';
+$('#bar').append(mode);
+mode.onclick = () => { particleMode = !particleMode; gather = 0; mode.textContent = particleMode ? 'Chế độ: Hạt' : 'Chế độ: Ảnh'; };
+const ray = new THREE.Raycaster();
+let down = null;
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam);
+  const hit = ray.intersectObjects(photos.filter(m => m.visible && m.userData.src), false)[0];
+  if (hit) openPhoto(hit.object);
+});
+
+let px = 0, py = 0, hide;
+const wake = () => { $('#bar').classList.remove('hide'); clearTimeout(hide); hide = setTimeout(() => $('#bar').classList.add('hide'), 3000); };
+addEventListener('pointermove', e => { px = e.clientX / innerWidth - .5; py = e.clientY / innerHeight - .5; wake(); });
+addEventListener('pointerdown', wake); wake();
+const tilt = e => { if (e.gamma != null) { px = e.gamma / 90; py = (e.beta - 45) / 180; } };
+addEventListener('pointerup', () => { const D = window.DeviceOrientationEvent; if (!D) return;
+  (D.requestPermission ? D.requestPermission() : Promise.resolve('granted')).then(s => s === 'granted' && addEventListener('deviceorientation', tilt)).catch(() => {}); }, { once: true });
+
+let started = false;
+function begin() {
+  started = true; act = 0; time = 0; fall = 0; gather = 0; playing = true;
+  $('#play').textContent = 'Dừng';
+  const pos = cloud.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, 0, -5, 0);
+  leave = 0;
+  pos.needsUpdate = true;
+  wake();
+}
+const again = document.createElement('button'); again.textContent = 'Xem lại quà'; again.onclick = begin;
+$('#bar').append(again);
+$('#loading').remove();
+begin();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05), k = 1 - Math.exp(-dt * 2.5);
+  cloud.visible = started;
+  if (started && playing && !opened) { time += dt; if (acts[act] !== 3 && time > (acts[act] === 4 ? 20 : 9)) next(); }
+  if (leave && (leave += dt) > .6) next();
+  $('#next').disabled = locked();
+  const a = acts[act];
+  for (const name of ['position', 'color']) {
+    const cur = cloud.geometry.attributes[name], to = shapes[a].attributes[name].array;
+    const limit = name === 'position' && (a === 0 || a === 5) ? time * N / 4 * 3 : Infinity;
+    for (let i = 0; i < cur.array.length; i++) if (i < limit) cur.array[i] += (to[i] - cur.array[i]) * k;
+    cur.needsUpdate = true;
+  }
+  star.visible = started && (a === 0 || a === 5);
+  bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
+    b.visible = started && a === 5 && time > u.h * 4;
+    b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); }); star.rotation.y += dt;
+  cloud.rotation.y = a === 2 ? Math.sin(clock.elapsedTime * .4) : 0;
+  greet.visible = a === 3; greet.scale.setScalar(a === 3 ? .7 + .3 * Math.min(time / 2, 1) : .7);
+  const shrink = leave ? Math.max(0, 1 - leave / .6) : 1;
+  greet.material.opacity = (playing ? Math.min(time / 2, 1) : 1) * shrink;
+  greet.scale.multiplyScalar(.3 + .7 * shrink);
+  if (a === 3) greet.scale.multiplyScalar(Math.min(1, cam.aspect * 1.4));
+  if (a === 4 && playing && !opened) fall += dt;
+  gather = a === 4 ? Math.min(1, gather + dt / 1.8) : 0;
+  uniforms.m.value = 1 - (1 - gather) ** 3;
+  uniforms.scale.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
+  photos.forEach((m, i) => { const u = m.userData; m.visible = a === 4;
+    m.material.visible = !particleMode || !u.src;
+    m.position.set(u.x * Math.min(1, cam.aspect), 7 - ((u.y + fall * 1.1) % 14), u.z);
+    m.rotation.set(0, Math.sin(fall * .6 + i) * .4, Math.sin(fall * .4 + i) * .15); });
+  for (const s of snow) { const p = s.geometry.attributes.position; for (let i = 1; i < p.array.length; i += 3) { p.array[i] -= dt * s.userData.v; if (p.array[i] < -12) p.array[i] = 12; } p.needsUpdate = true; }
+  if (!opened) { world.rotation.y += (px * .4 - world.rotation.y) * k; world.rotation.x += (py * .2 - world.rotation.x) * k; }
+  front.rotation.copy(world.rotation);
+  if (!opened) ctl.update();
+  fx.render();
+  renderer.autoClear = false; renderer.clearDepth(); renderer.render(top, cam); renderer.autoClear = true;
+  unwrap.hidden = !(started && a === 3 && photos.length && !leave);
+  if (!unwrap.hidden) {
+    greet.updateWorldMatrix(true, false);
+    const c = greet.localToWorld(new THREE.Vector3(-4.2, -3.2, 0)).project(cam);
+    unwrap.style.left = Math.max(8, (c.x + 1) / 2 * innerWidth) + 'px';
+    unwrap.style.top = Math.min(innerHeight - 70, (1 - c.y) / 2 * innerHeight) + 'px';
+  }
+});
