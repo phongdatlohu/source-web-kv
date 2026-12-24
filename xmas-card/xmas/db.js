@@ -1,8 +1,11 @@
 const fs = require('fs');
+const path = require('path');
 const initSqlJs = require('sql.js');
 
 async function openDb(file) {
-  const SQL = await initSqlJs();
+  const SQL = await initSqlJs({
+    locateFile: (f) => path.join(process.cwd(), 'node_modules', 'sql.js', 'dist', f),
+  });
   const db = new SQL.Database(fs.existsSync(file) ? fs.readFileSync(file) : undefined);
   db.run('CREATE TABLE IF NOT EXISTS cards(slug TEXT PRIMARY KEY COLLATE NOCASE, data TEXT NOT NULL)');
 
