@@ -2,10 +2,7 @@
   "version": 2,
   "functions": {
     "server.js": {
-      "includeFiles": [
-        "sql-wasm.wasm",
-        "*.sqlite"
-      ]
+      "includeFiles": "xmas-card/xmas/**"
     }
   },
   "rewrites": [
