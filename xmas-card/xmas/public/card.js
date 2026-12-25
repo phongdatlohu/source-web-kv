@@ -77,7 +77,7 @@ function canvasPlane(w, h, draw) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
   m.userData.tex = tex; return m;
 }
-const load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+const load = src => new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 function wrap(g, text, x, y, max, lh) {
   for (const para of text.split('\n')) { let line = '';
     for (const ch of para.match(/\S+\s*/g) || ['']) { if (line && g.measureText(line + ch).width > max) { g.fillText(line, x, y); y += lh; line = ''; } line += ch; }
