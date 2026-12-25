@@ -1,5 +1,13 @@
 {
   "version": 2,
+  "functions": {
+    "server.js": {
+      "includeFiles": [
+        "sql-wasm.wasm",
+        "*.sqlite"
+      ]
+    }
+  },
   "rewrites": [
     { "source": "/(.*)", "destination": "/server.js" }
   ]
