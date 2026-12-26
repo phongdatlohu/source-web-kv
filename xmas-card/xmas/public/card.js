@@ -17,11 +17,23 @@ scene.background = new THREE.Color(0x030716); scene.add(world);
 const top = new THREE.Scene(), front = new THREE.Group(); top.add(front);
 const small = Math.min(innerWidth, innerHeight) < 700;
 let opened = null, particleMode = true, gather = 0;
-const cam = new THREE.PerspectiveCamera(55, 1, .1, 300); cam.position.set(0, 1, 18);
-const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true; ctl.enablePan = false; ctl.minDistance = 8; ctl.maxDistance = 35;
+const cam = new THREE.PerspectiveCamera(55, 1, .1, 300); cam.position.set(0, 1.5, 18);
+const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true; ctl.enableZoom = false; ctl.enablePan = false; ctl.enableRotate = true;
+ctl.target.set(0, .5, 0); ctl.update();
+ctl.minPolarAngle = ctl.maxPolarAngle = ctl.getPolarAngle();
+for (const type of ['wheel', 'gesturestart', 'dblclick', 'touchmove']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
+let W = 1, H = 1;
+// Per scene: half width, half height and depth toward the camera that must stay in frame.
+const FIT = [[4.9, 6, 4.9], [8.5, 6, 4], [6.6, 6, 6.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
+const fitDistance = a => { const [w, h, depth] = FIT[a], t = Math.tan(cam.fov * Math.PI / 360);
+  const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
 const fx = new EffectComposer(renderer); if (small) fx.setPixelRatio(1); fx.addPass(new RenderPass(scene, cam));
 fx.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .7, .4, .25));
-const resize = () => { cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1 ? 75 : 55; cam.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); fx.setSize(innerWidth, innerHeight); };
+// The canvas stops above the button bar, so buttons never cover the scene.
+const resize = () => {
+  W = document.body.clientWidth; H = Math.max(1, document.body.clientHeight - $('#bar').offsetHeight - 24);
+  cam.aspect = W / H; cam.updateProjectionMatrix(); renderer.setSize(W, H); fx.setSize(W, H);
+};
 addEventListener('resize', resize); resize();
 
 function points(n, fn, size) {
@@ -166,7 +178,7 @@ let from = '';
 function openPhoto(m) {
   opened = m; ctl.enabled = false;
   const v = m.getWorldPosition(new THREE.Vector3()).project(cam);
-  from = `translate(${v.x * innerWidth / 2}px, ${-v.y * innerHeight / 2}px) scale(.3)`;
+  from = `translate(${v.x * W / 2}px, ${(1 - v.y) / 2 * H - innerHeight / 2}px) scale(.3)`;
   const img = view.querySelector('img'); img.src = m.userData.src;
   view.querySelector('figcaption').textContent = m.userData.caption;
   fig.style.transform = from; fig.getBoundingClientRect();
@@ -186,13 +198,13 @@ let down = null;
 renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
-  ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam);
+  ray.setFromCamera(new THREE.Vector2(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2), cam);
   const hit = ray.intersectObjects(photos.filter(m => m.visible && m.userData.src), false)[0];
   if (hit) openPhoto(hit.object);
 });
 
 let px = 0, py = 0, hide;
-const wake = () => { $('#bar').classList.remove('hide'); clearTimeout(hide); if (matchMedia('(hover: hover) and (pointer: fine)').matches) hide = setTimeout(() => $('#bar').classList.add('hide'), 3000); };
+const wake = () => { $('#bar').classList.remove('hide'); clearTimeout(hide);  };
 addEventListener('pointermove', e => { px = e.clientX / innerWidth - .5; py = e.clientY / innerHeight - .5; wake(); });
 addEventListener('pointerdown', wake); wake();
 const tilt = e => { if (e.gamma != null) { px = e.gamma / 90; py = (e.beta - 45) / 180; } };
@@ -212,7 +224,9 @@ function begin() {
 const again = document.createElement('button'); again.textContent = 'Xem lại quà'; again.onclick = begin;
 $('#bar').append(again);
 $('#loading').remove();
+resize();
 begin();
+if (isBows) document.body.style.background = '#061235';
 
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
@@ -237,8 +251,7 @@ renderer.setAnimationLoop(() => {
   const shrink = leave ? Math.max(0, 1 - leave / .6) : 1;
   greet.material.opacity = (playing ? Math.min(time / 2, 1) : 1) * shrink;
   greet.scale.multiplyScalar(.3 + .7 * shrink);
-  if (a === 3) greet.scale.multiplyScalar(Math.min(1, cam.aspect * 2.2));
-  if (a === 4 && playing && !opened) fall += dt;
+    if (a === 4 && playing && !opened) fall += dt;
   gather = a === 4 ? Math.min(1, gather + dt / 1.8) : 0;
   uniforms.m.value = 1 - (1 - gather) ** 3;
   uniforms.scale.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
@@ -247,16 +260,19 @@ renderer.setAnimationLoop(() => {
     m.position.set(u.x * Math.min(1, cam.aspect), 7 - ((u.y + fall * 1.1) % 14), u.z);
     m.rotation.set(0, Math.sin(fall * .6 + i) * .4, Math.sin(fall * .4 + i) * .15); });
   for (const s of snow) { const p = s.geometry.attributes.position; for (let i = 1; i < p.array.length; i += 3) { p.array[i] -= dt * s.userData.v; if (p.array[i] < -12) p.array[i] = 12; } p.needsUpdate = true; }
-  if (!opened) { world.rotation.y += (px * .4 - world.rotation.y) * k; world.rotation.x += (py * .2 - world.rotation.x) * k; }
+  if (!opened) { world.rotation.y += (px * .4 - world.rotation.y) * k; }
   front.rotation.copy(world.rotation);
-  if (!opened) ctl.update();
+  if (!opened) {
+    const offset = cam.position.clone().sub(ctl.target), d = offset.length();
+    cam.position.copy(ctl.target).add(offset.setLength(d + (fitDistance(a) - d) * k)); ctl.update();
+  }
   fx.render();
   renderer.autoClear = false; renderer.clearDepth(); renderer.render(top, cam); renderer.autoClear = true;
   unwrap.hidden = !(started && a === 3 && photos.length && !leave);
   if (!unwrap.hidden) {
     greet.updateWorldMatrix(true, false);
     const c = greet.localToWorld(new THREE.Vector3(-2.7, -3.8, 0)).project(cam);
-    unwrap.style.left = Math.max(8, (c.x + 1) / 2 * innerWidth) + 'px';
-    unwrap.style.top = Math.min(innerHeight - 70, (1 - c.y) / 2 * innerHeight) + 'px';
+    unwrap.style.left = Math.max(8, (c.x + 1) / 2 * W) + 'px';
+    unwrap.style.top = Math.min(H - 8, (1 - c.y) / 2 * H) + 'px';
   }
 });
