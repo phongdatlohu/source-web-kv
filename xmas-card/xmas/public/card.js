@@ -21,11 +21,11 @@ let spin = 0, camDist = 18, down = null, lastX = 0;
 for (const type of ['wheel', 'gesturestart', 'dblclick', 'touchmove']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
 let W = 1, H = 1;
 // Per scene: half width, half height and depth toward the camera that must stay in frame.
-const FIT = [[5.2, 6.4, 5], [8.5, 6, 4], [6, 6.4, 5.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
+const FIT = [[5.2, 6.4, 5], [8.8, 7.6, 6], [6, 6.4, 5.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
 const fitDistance = a => { const [w, h, depth] = FIT[a], t = Math.tan(cam.fov * Math.PI / 360);
   const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
 const fx = new EffectComposer(renderer); if (small) fx.setPixelRatio(1); fx.addPass(new RenderPass(scene, cam));
-fx.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .35));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .35); fx.addPass(bloom);
 // The canvas stops above the button bar, so buttons never cover the scene.
 const resize = () => {
   W = document.body.clientWidth; H = Math.max(1, document.body.clientHeight - $('#bar').offsetHeight - 24);
@@ -49,9 +49,17 @@ scene.add(points(1500, () => { const v = new THREE.Vector3().randomDirection().m
 const snow = [[900, .08, 1], [500, .15, 1.8]].map(([n, s, v]) => { const o = points(n, () => box(40, 24, 30), s); o.userData.v = v; scene.add(o); return o; });
 
 const N = innerWidth < 700 ? 11000 : 26000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
+// Points on the surface of a ribboned gift box standing on the ground.
+const WRAP = [0xe8324a, 0x2f7bff, 0x9b4dff, 0xff8a1f, 0x14b88a, 0xff4fa3];
+const gift = (x, z, size, k) => {
+  const q = [R() - .5, R() - .5, R() - .5]; q[R() * 3 | 0] = R() < .5 ? -.5 : .5;
+  const ribbon = Math.abs(q[0]) < .08 || Math.abs(q[2]) < .08;
+  return [x + q[0] * size, -5 + (q[1] + .5) * size, z + q[2] * size, ribbon ? 0xffdc73 : WRAP[k % 6]];
+};
 // Shared tiered pine: h runs 0..1 bottom to top, so both trees grow from the base.
 const pineRadius = (h, f) => (1 - h) * 4.5 * (1 - f * .5) + .15;
-const needle = (h, colors, tip) => {
+const needle = (t, colors, tip) => {
+  const h = 1 - Math.sqrt(1 - t * .985);
   const f = (h * 8) % 1, a = R() * TAU, outer = R() < .72, r = pineRadius(h, f) * (outer ? 1 - R() * .06 : Math.sqrt(R()));
   return [Math.cos(a) * r, h * 9.6 - 5 - (outer ? (1 - f) * .15 : 0), Math.sin(a) * r, outer && f < .14 ? tip : colors[R() * 3 | 0]];
 };
@@ -71,14 +79,17 @@ const spiral = (i, h) => {
 // x, z, size. The ground is a level disc, so turning the forest never tilts it.
 const TREES = [[0, 1.5, 1], [-3.6, 3, .72], [3.8, 2.6, .8], [-5.8, -.5, .9], [5.9, -.8, .68], [-1.8, -2.8, .95], [2.4, -3.2, .86], [-4.2, -4.4, .62], [5, -4.4, .74], [0, -6, .7], [-6.4, 2.6, .46], [6.4, 2.4, .5], [1.6, 5, .42], [-2, 5.4, .36]];
 const BAG = TREES.flatMap((tr, n) => Array(Math.round(tr[2] * tr[2] * 10)).fill(n));
+const LEAVES = [[0x17704a, 0x239a62, 0x35bd7c], [0x14667a, 0x1f8c9c, 0x35b0b8], [0x4a7a22, 0x669c2e, 0x86bc45]];
+const GIFTS = [[-2.4, 4.2], [1, 3.9], [2.9, 4.6], [-5, 2], [5, 1.2], [-.9, 6], [.6, -.6], [-3.3, .8], [3.2, .2]];
 const forest = (i) => {
   const a = R() * TAU;
-  if (i % 12 === 0) { const r = 8.4 * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .25 ? 0xe4f0ff : 0x6f8cc4]; }
-  const [x, z, s] = TREES[BAG[i % BAG.length]], H = 8.5 * s;
-  if (i % 19 === 0) return [x + Math.cos(a) * .14 * s, -5 + R() * H * .3, z + Math.sin(a) * .14 * s, 0xc08455];
-  const tier = R() * 7 | 0, f = R() * R(), edge = R() < .7 ? 1 : Math.sqrt(R());
+  if (i % 12 === 0) { const r = 8.4 * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .2 ? 0xbcd4f4 : 0x52699c]; }
+  if (i % 12 === 1) { const k = (i / 12 | 0) % GIFTS.length; return gift(...GIFTS[k], .65 + (k % 3) * .2, k); }
+  const n = BAG[i % BAG.length], [x, z, s] = TREES[n], H = 8.5 * s;
+  if (i % 19 === 0) return [x + Math.cos(a) * .14 * s, -5 + R() * H * .3, z + Math.sin(a) * .14 * s, 0x9a6a42];
+  const tier = R() * 7 | 0, f = 1 - Math.sqrt(R()), edge = R() < .7 ? 1 : Math.sqrt(R());
   const r = s * 2.2 * (1 - tier / 8) * (1 - f * .8) * edge, y = -5 + H * (.14 + (tier + f * 1.5) / 8.6);
-  const color = f < .06 && edge === 1 ? 0xe4f2ff : i % 41 === 0 ? 0xffc864 : [0x249a62, 0x3fd189, 0x7df2b4][tier % 3];
+  const roll = R(), color = roll < .035 ? [0xff4560, 0xffc83d, 0xff6fc4, 0x4f9dff][R() * 4 | 0] : roll < .11 ? 0xcfe2f2 : LEAVES[n % 3][tier % 3];
   return [x + Math.cos(a) * r, y - (edge === 1 ? .12 * s : 0), z + Math.sin(a) * r, color];
 };
 // Crystal tree: ice needles, three thin halos and gift boxes at the foot.
@@ -98,8 +109,10 @@ const dust = () => [(R() - .5) * 44, (R() - .5) * 30, -6 - R() * 14, R() < .12 ?
 const burst = () => [...box(30, 20, 20), pick(R() * 4 | 0)];
 
 const bowTree = (i, t) => {
-  const a = R() * TAU, r = (1 - t) * 4.6 * (1 - (t * 7 % 1) * .35) * (.55 + .45 * Math.sqrt(R()));
-  return [Math.cos(a) * r, t * 10 - 5, Math.sin(a) * r, i % 11 === 0 ? 0xffffff : i % 7 === 0 ? 0xffd27a : 0x35d39a];
+  const m = i % 100;
+  if (m < 13) return bauble(t, [0xff4560, 0xffc83d, 0xff6fc4, 0x4f9dff, 0xb57bff]);
+  if (m < 23) { const k = (i / 100 | 0) % 8, a = k / 8 * TAU + .2; return gift(Math.cos(a) * 4.7, Math.sin(a) * 4.7, .75 + (k % 3) * .2, k); }
+  return needle(t, [0x0f6b4a, 0x1a9a66, 0x2cc088], 0xa8e8c8);
 };
 const shapes = [spiral, forest, rings, dust, burst, bowTree].map(f => points(N, f, .075).geometry);
 const cloud = points(N, () => [0, -5, 0], .075); treeGroup.add(cloud);
@@ -297,7 +310,7 @@ renderer.setAnimationLoop(() => {
     for (let i = 0; i < cur.array.length; i++) if (i < limit) cur.array[i] += (to[i] - cur.array[i]) * k;
     cur.needsUpdate = true;
   }
-  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = a === 5 ? 5.6 : 5.1;
+  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = a === 1 ? .2 : a === 5 ? .32 : .45;
   cloud.material.size = a === 1 ? .11 : .08;
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
