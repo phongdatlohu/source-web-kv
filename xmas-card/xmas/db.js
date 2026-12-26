@@ -1,35 +1,22 @@
-const fs = require('fs');
-const path = require('path');
-const initSqlJs = require('sql.js');
-
-async function openDb(file) {
-  const SQL = await initSqlJs({
-    locateFile: (f) => path.join(process.cwd(), 'node_modules', 'sql.js', 'dist', f),
-  });
-  const db = new SQL.Database(fs.existsSync(file) ? fs.readFileSync(file) : undefined);
-  db.run('CREATE TABLE IF NOT EXISTS cards(slug TEXT PRIMARY KEY COLLATE NOCASE, data TEXT NOT NULL)');
-
-  // Write to a temp file first so a crash mid-write cannot truncate the database.
-  const save = () => {
-    fs.writeFileSync(file + '.tmp', db.export());
-    fs.renameSync(file + '.tmp', file);
-  };
-  save();
-
-  return {
-    // false = slug taken; any other failure throws.
-    insert(slug, data) {
-      try { db.run('INSERT INTO cards VALUES(?,?)', [slug, data]); }
-      catch (e) { if (/UNIQUE constraint/.test(e.message)) return false; throw e; }
-      try { save(); }
-      catch (e) { db.run('DELETE FROM cards WHERE slug=?', [slug]); throw e; }
-      return true;
-    },
-    get(slug) {
-      const st = db.prepare('SELECT data FROM cards WHERE slug=?');
-      try { st.bind([slug]); return st.step() ? st.getAsObject().data : null; }
-      finally { st.free(); }
-    }
-  };
+// Insert and read only: nothing in this app updates or deletes a user's card.
+const { createClient } = require('@libsql/client');
+let ready;
+function client() {
+  return ready ||= (async () => {
+    const url = process.env.TURSO_DATABASE_URL;
+    if (!url) throw new Error('TURSO_DATABASE_URL is not set');
+    const db = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+    await db.execute('CREATE TABLE IF NOT EXISTS cards(slug TEXT PRIMARY KEY COLLATE NOCASE, data TEXT NOT NULL)');
+    return db;
+  })().catch(e => { ready = undefined; throw e; });
 }
-module.exports = { openDb };
+// false = slug taken
+async function insert(slug, data) {
+  const r = await (await client()).execute({ sql: 'INSERT OR IGNORE INTO cards VALUES(?,?)', args: [slug, data] });
+  return r.rowsAffected === 1;
+}
+async function get(slug) {
+  const r = await (await client()).execute({ sql: 'SELECT data FROM cards WHERE slug=?', args: [slug] });
+  return r.rows[0]?.data ?? null;
+}
+module.exports = { insert, get };
