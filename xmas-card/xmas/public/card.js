@@ -82,6 +82,7 @@ function wrap(g, text, x, y, max, lh) {
   for (const para of text.split('\n')) { let line = '';
     for (const ch of para.match(/\S+\s*/g) || ['']) { if (line && g.measureText(line + ch).width > max) { g.fillText(line, x, y); y += lh; line = ''; } line += ch; }
     g.fillText(line, x, y, max); y += lh; }
+  return y;
 }
 const uniforms = { m: { value: 0 }, scale: { value: 1 }, size: { value: 1 } };
 const dotMat = new THREE.ShaderMaterial({ uniforms, vertexColors: true,
@@ -104,10 +105,13 @@ function dots(source) {
   const o = new THREE.Points(geo, dotMat); o.frustumCulled = false; return o;
 }
 const bgImg = await load('/admin-bg/' + card.bg);
-const greet = canvasPlane(9, 7, (g, w, h) => {
+const greet = canvasPlane(6, 8.8, (g, w, h) => {
   if (bgImg) g.drawImage(bgImg, 0, 0, w, h);
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 64px serif'; g.fillText(card.title, w / 2, 160, w - 120);
-  g.font = '34px serif'; wrap(g, card.message, w / 2, 250, w - 160, 44);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 48px serif'; g.fillText(card.title, w / 2, h * .27, w - 120);
+  // Shrink the message until it ends above the tree artwork.
+  const draw = size => { g.font = size + 'px serif'; return wrap(g, card.message, w / 2, h * .35, w - 140, size * 1.35); };
+  let size = 36; g.globalAlpha = 0; while (size > 16 && draw(size) > h * .79) size -= 2;
+  g.globalAlpha = 1; draw(size);
 });
 front.add(greet);
 const photos = await Promise.all(card.photos.map(async (p, i) => {
@@ -233,7 +237,7 @@ renderer.setAnimationLoop(() => {
   const shrink = leave ? Math.max(0, 1 - leave / .6) : 1;
   greet.material.opacity = (playing ? Math.min(time / 2, 1) : 1) * shrink;
   greet.scale.multiplyScalar(.3 + .7 * shrink);
-  if (a === 3) greet.scale.multiplyScalar(Math.min(1, cam.aspect * 1.4));
+  if (a === 3) greet.scale.multiplyScalar(Math.min(1, cam.aspect * 2.2));
   if (a === 4 && playing && !opened) fall += dt;
   gather = a === 4 ? Math.min(1, gather + dt / 1.8) : 0;
   uniforms.m.value = 1 - (1 - gather) ** 3;
@@ -251,7 +255,7 @@ renderer.setAnimationLoop(() => {
   unwrap.hidden = !(started && a === 3 && photos.length && !leave);
   if (!unwrap.hidden) {
     greet.updateWorldMatrix(true, false);
-    const c = greet.localToWorld(new THREE.Vector3(-4.2, -3.2, 0)).project(cam);
+    const c = greet.localToWorld(new THREE.Vector3(-2.7, -3.8, 0)).project(cam);
     unwrap.style.left = Math.max(8, (c.x + 1) / 2 * innerWidth) + 'px';
     unwrap.style.top = Math.min(innerHeight - 70, (1 - c.y) / 2 * innerHeight) + 'px';
   }
