@@ -51,7 +51,7 @@ scene.add(points(1500, () => { const v = new THREE.Vector3().randomDirection().m
 scene.add(points(4500, i => { const v = new THREE.Vector3().randomDirection().multiplyScalar(100); return [v.x, v.y, v.z, [0xffffff, 0xbcd4ff, 0xffe6b8][i % 3]]; }, .24));
 const snow = [[900, .08, 1], [500, .15, 1.8]].map(([n, s, v]) => { const o = points(n, () => box(40, 24, 30), s); o.userData.v = v; scene.add(o); return o; });
 
-const N = innerWidth < 700 ? 15000 : 36000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
+const N = innerWidth < 700 ? 15000 : 48000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
 // Points on the surface of a ribboned gift box standing on the ground.
 const WRAP = [0xe8324a, 0x2f7bff, 0x9b4dff, 0xff8a1f, 0x14b88a, 0xff4fa3];
 const gift = (x, z, size, k) => {
@@ -92,14 +92,14 @@ const paint = new THREE.Color();
 const lit = (hex, light) => paint.set(hex).convertLinearToSRGB().multiplyScalar(light).getHex();
 const forest = (i) => {
   const a = R() * TAU, m = i % 50;
-  if (m < 3) return [Math.cos(a) * RAD, -5, Math.sin(a) * RAD, lit(0x9fc4ff, .7 + R() * .3)];
+  if (m < 3) return [Math.cos(a) * RAD, -5, Math.sin(a) * RAD, lit(0x9fc4ff, WIDE ? .3 + R() * .2 : .7 + R() * .3)];
   if (m < 8) { const q = Math.sqrt(R()); return [Math.cos(a) * q * RAD, -5, Math.sin(a) * q * RAD, q < .55 ? lit(0xffc98a, .75 - q * .6) : lit(0x8fb0e8, .35 + R() * .35)]; }
   if (m < 11) { const k = (i / 50 | 0) % 14, b = k * 2.39996 + 1.2, q = Math.sqrt((k + .5) / 14) * RAD * .86; return gift(Math.cos(b) * q, Math.sin(b) * q, .55 + (k % 3) * .15, k); }
   const n = (i * 7 + (i / 50 | 0)) % TREES.length, [x, z, s] = TREES[n], H = TALLEST * s;
   if (m < 13) return [x + Math.cos(a) * .1, -5 + R() * H * .25, z + Math.sin(a) * .1, lit(0xc08455, .55 + R() * .3)];
   const tier = R() * 7 | 0, f = 1 - Math.sqrt(R()), edge = R() < .75 ? 1 : Math.sqrt(R());
   const r = s * CROWN * (1 - tier / 8) * (1 - f * .8) * edge, up = (tier + f * 1.5) / 8.6, y = -5 + H * (.14 + up);
-  const moon = .45 + .7 * Math.max(0, -.55 * Math.cos(a) + .7 * Math.sin(a) + .35) * edge + up * .25;
+  const moon = (WIDE ? .4 : .45) + (WIDE ? .42 : .7) * Math.max(0, -.55 * Math.cos(a) + .7 * Math.sin(a) + .35) * edge + up * (WIDE ? .14 : .25);
   const roll = R(), color = roll < .03 ? [0xff5a6e, 0xffd45c, 0xff86d0, 0x6fb4ff][R() * 4 | 0] : lit(roll < .09 ? 0xd8ecff : LEAVES[n % 3][tier % 3], moon);
   return [x + Math.cos(a) * r, y - (edge === 1 ? .1 * s : 0), z + Math.sin(a) * r, color];
 };
@@ -336,8 +336,9 @@ renderer.setAnimationLoop(() => {
     for (let i = 0; i < cur.array.length; i++) if (i < limit) cur.array[i] += (to[i] - cur.array[i]) * k;
     cur.needsUpdate = true;
   }
-  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = (a === 1 ? .38 : a === 5 ? .32 : .45) * (small ? .65 : 1);
-  cloud.material.size = a === 1 ? (WIDE ? .075 : .085) / Math.tan(cam.fov * Math.PI / 360) : .08;
+  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = (a === 1 ? (WIDE ? .12 : .38) : a === 5 ? .32 : .45) * (small ? .65 : 1);
+  cloud.material.blending = a === 1 && WIDE ? THREE.NormalBlending : THREE.AdditiveBlending;
+  cloud.material.size = a === 1 ? (WIDE ? .06 : .085) / Math.tan(cam.fov * Math.PI / 360) : .08;
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
     b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); }); star.rotation.y = -treeGroup.rotation.y; star.scale.setScalar(1 + Math.sin(clock.elapsedTime * 3) * .06);
