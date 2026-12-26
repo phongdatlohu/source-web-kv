@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -11,16 +10,14 @@ if (!res.ok) { document.body.textContent = card.error; throw Error(card.error); 
 const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 document.body.append(renderer.domElement);
-const scene = new THREE.Scene(), world = new THREE.Group();
-scene.background = new THREE.Color(0x030716); scene.add(world);
+const scene = new THREE.Scene(), treeGroup = new THREE.Group();
+scene.background = new THREE.Color(0x030716); scene.add(treeGroup);
 // Card and photos live in their own scene, drawn after bloom so they stay sharp.
 const top = new THREE.Scene(), front = new THREE.Group(); top.add(front);
 const small = Math.min(innerWidth, innerHeight) < 700;
 let opened = null, particleMode = true, gather = 0;
 const cam = new THREE.PerspectiveCamera(55, 1, .1, 300); cam.position.set(0, 1.5, 18);
-const ctl = new OrbitControls(cam, renderer.domElement); ctl.enableDamping = true; ctl.enableZoom = false; ctl.enablePan = false; ctl.enableRotate = true;
-ctl.target.set(0, .5, 0); ctl.update();
-ctl.minPolarAngle = ctl.maxPolarAngle = ctl.getPolarAngle();
+let spin = 0, camDist = 18, down = null, lastX = 0;
 for (const type of ['wheel', 'gesturestart', 'dblclick', 'touchmove']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
 let W = 1, H = 1;
 // Per scene: half width, half height and depth toward the camera that must stay in frame.
@@ -28,7 +25,7 @@ const FIT = [[4.9, 6, 4.9], [8.5, 6, 4], [6.6, 6, 6.6], [3.2, 4.9, .5], [6, 6.5,
 const fitDistance = a => { const [w, h, depth] = FIT[a], t = Math.tan(cam.fov * Math.PI / 360);
   const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
 const fx = new EffectComposer(renderer); if (small) fx.setPixelRatio(1); fx.addPass(new RenderPass(scene, cam));
-fx.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .7, .4, .25));
+fx.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .35));
 // The canvas stops above the button bar, so buttons never cover the scene.
 const resize = () => {
   W = document.body.clientWidth; H = Math.max(1, document.body.clientHeight - $('#bar').offsetHeight - 24);
@@ -36,28 +33,43 @@ const resize = () => {
 };
 addEventListener('resize', resize); resize();
 
+const dotCanvas = document.createElement('canvas'); dotCanvas.width = dotCanvas.height = 32;
+const dg = dotCanvas.getContext('2d'), glow = dg.createRadialGradient(16, 16, 2, 16, 16, 16);
+glow.addColorStop(0, '#fff'); glow.addColorStop(.55, '#fff'); glow.addColorStop(1, '#fff0'); dg.fillStyle = glow; dg.fillRect(0, 0, 32, 32);
+const dot = new THREE.CanvasTexture(dotCanvas);
 function points(n, fn, size) {
   const g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), c = new Float32Array(n * 3), col = new THREE.Color();
   for (let i = 0; i < n; i++) { const [x, y, z, k = 0xffffff] = fn(i, i / n); p.set([x, y, z], i * 3); col.set(k).toArray(c, i * 3); }
   g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  const o = new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const o = new THREE.Points(g, new THREE.PointsMaterial({ size, map: dot, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   o.frustumCulled = false; return o;
 }
 const box = (w, h, d) => [(R() - .5) * w, (R() - .5) * h, (R() - .5) * d];
 scene.add(points(1500, () => { const v = new THREE.Vector3().randomDirection().multiplyScalar(120); return [v.x, v.y, v.z]; }, .5));
 const snow = [[900, .08, 1], [500, .15, 1.8]].map(([n, s, v]) => { const o = points(n, () => box(40, 24, 30), s); o.userData.v = v; scene.add(o); return o; });
 
-const N = innerWidth < 700 ? 4000 : 8000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
-const spiral = (i, t) => { const a = t * TAU * 14 + (i % 3) * TAU / 3, r = (1 - t) * 4.5 + R() * .25; return [Math.cos(a) * r, t * 10 - 5, Math.sin(a) * r, pick(i)]; };
-const TREES = [[0, 0, 1], [-6, -2, .7], [6, -3, .75], [-3, -6, .55], [3.5, -7, .6]];
-const forest = (i, t) => {
-  if (i % 6 === 0) return [(R() - .5) * 22, -5 + R() * .2, (R() - .7) * 16, 0xbfd8ff];
-  const [x, z, s] = TREES[i % 5], h = R(), a = R() * TAU;
-  if (i % 7 === 0) { const b = h * TAU * 5, r = (1 - h) * 3.2 * s; return [x + Math.cos(b) * r, -5 + h * 9 * s, z + Math.sin(b) * r, pick(i)]; }
-  const r = (1 - h) * 3 * s * (1 - (h * 5 % 1) * .5) * Math.sqrt(R());
-  return [x + Math.cos(a) * r, -5 + h * 9 * s, z + Math.sin(a) * r, 0x2fbf80];
+const N = innerWidth < 700 ? 7000 : 16000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
+const spiral = (i, t) => { const s = i % 4, a = t * TAU * 11 + s * TAU / 4, r = (1 - t) * 4.6 + .08 + (R() - .5) * .16; return [Math.cos(a) * r, t * 10 - 5 + (R() - .5) * .08, Math.sin(a) * r, COL[s]]; };
+// x, z, size. The ground is a level disc, so turning the forest never tilts it.
+const TREES = [[0, 1.5, 1], [-3.6, 3, .72], [3.8, 2.6, .8], [-5.8, -.5, .9], [5.9, -.8, .68], [-1.8, -2.8, .95], [2.4, -3.2, .86], [-4.2, -4.4, .62], [5, -4.4, .74], [0, -6, .7], [-6.4, 2.6, .46], [6.4, 2.4, .5], [1.6, 5, .42], [-2, 5.4, .36]];
+const BAG = TREES.flatMap((tr, n) => Array(Math.round(tr[2] * tr[2] * 10)).fill(n));
+const forest = (i) => {
+  const a = R() * TAU;
+  if (i % 7 === 0) { const r = 8.4 * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .15 ? 0xbcd4ff : 0x354a75]; }
+  const [x, z, s] = TREES[BAG[i % BAG.length]], H = 8.5 * s;
+  if (i % 19 === 0) return [x + Math.cos(a) * .14 * s, -5 + R() * H * .3, z + Math.sin(a) * .14 * s, 0x8a5a38];
+  const tier = R() * 7 | 0, f = R() * R(), edge = R() < .7 ? 1 : Math.sqrt(R());
+  const r = s * 2.2 * (1 - tier / 8) * (1 - f * .8) * edge, y = -5 + H * (.14 + (tier + f * 1.5) / 8.6);
+  const color = f < .06 && edge === 1 ? 0xe4f2ff : i % 41 === 0 ? 0xffc864 : [0x14603f, 0x1d8a58, 0x2fb573][tier % 3];
+  return [x + Math.cos(a) * r, y - (edge === 1 ? .12 * s : 0), z + Math.sin(a) * r, color];
 };
-const rings = (i) => { if (i % 8 === 0) return [...box(13, 11, 13), pick(i >> 3)]; const k = i % 12, a = R() * TAU, r = 4.8 - k * .38; return [Math.cos(a) * r, k * .85 - 5, Math.sin(a) * r, k % 2 ? 0x8fd8ff : 0xffe2a0]; };
+const rings = (i) => {
+  if (i % 10 === 0) return [(R() - .5) * .08, R() * 10.6 - 5, (R() - .5) * .08, 0xfff1c4];
+  const k = i % 12, r = 4.8 - k * .39, y = k * .86 - 5, color = k % 2 ? 0x8fd8ff : 0xffe2a0;
+  if (i % 6 === 1) { const a = (i % 16) / 16 * TAU + k * .2, q = R() * r; return [Math.cos(a) * q, y + (r - q) * .12, Math.sin(a) * q, 0x5f86b8]; }
+  if (i % 53 === 2) return [...box(12, 11, 12), color];
+  const a = R() * TAU; return [Math.cos(a) * r, y, Math.sin(a) * r, color];
+};
 const dust = () => [(R() - .5) * 44, (R() - .5) * 30, -6 - R() * 14, R() < .12 ? 0x8fa6d8 : 0x1c2748];
 const burst = () => [...box(30, 20, 20), pick(R() * 4 | 0)];
 
@@ -65,9 +77,13 @@ const bowTree = (i, t) => {
   const a = R() * TAU, r = (1 - t) * 4.6 * (1 - (t * 7 % 1) * .35) * (.55 + .45 * Math.sqrt(R()));
   return [Math.cos(a) * r, t * 10 - 5, Math.sin(a) * r, i % 11 === 0 ? 0xffffff : i % 7 === 0 ? 0xffd27a : 0x35d39a];
 };
-const shapes = [spiral, forest, rings, dust, burst, bowTree].map(f => points(N, f, .09).geometry);
-const cloud = points(N, () => [0, -5, 0], .09); world.add(cloud);
-const star = new THREE.Mesh(new THREE.OctahedronGeometry(.55), new THREE.MeshBasicMaterial({ color: 0xffe08a })); star.position.y = 5.5; world.add(star);
+const shapes = [spiral, forest, rings, dust, burst, bowTree].map(f => points(N, f, .075).geometry);
+const cloud = points(N, () => [0, -5, 0], .075); treeGroup.add(cloud);
+const starShape = new THREE.Shape();
+for (let i = 0; i < 10; i++) { const a = i / 10 * TAU + Math.PI / 2, r = i % 2 ? .34 : .8; starShape[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
+const starGeo = new THREE.ExtrudeGeometry(starShape, { depth: .22, bevelThickness: .1, bevelSize: .06, bevelSegments: 2 }); starGeo.center();
+const star = new THREE.Mesh(starGeo, [new THREE.MeshBasicMaterial({ color: 0xffe08a }), new THREE.MeshBasicMaterial({ color: 0xc98a22 })]);
+star.position.y = 5.6; treeGroup.add(star);
 
 const isBows = card.style === 2;
 if (isBows) { scene.background.set(0x061235); particleMode = false; }
@@ -79,7 +95,7 @@ bg2.moveTo(60, 66); bg2.quadraticCurveTo(52, 92, 34, 112); bg2.moveTo(68, 66); b
 bg2.stroke(); bg2.beginPath(); bg2.arc(64, 60, 10, 0, TAU); bg2.fill();
 const bowMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(bowCanvas), color: 0xdddddd, transparent: true, depthWrite: false });
 const bows = Array.from({ length: isBows ? 18 : 0 }, (_, i) => {
-  const b = new THREE.Sprite(bowMat); b.userData = { h: i / 18, a: i * 2.4 }; b.scale.setScalar(.8 + (i % 3) * .2); world.add(b); return b;
+  const b = new THREE.Sprite(bowMat); b.userData = { h: i / 18, a: i * 2.4 }; b.scale.setScalar(.8 + (i % 3) * .2); treeGroup.add(b); return b;
 });
 
 function canvasPlane(w, h, draw) {
@@ -125,7 +141,20 @@ const greet = canvasPlane(6, 8.8, (g, w, h) => {
   let size = 36; g.globalAlpha = 0; while (size > 16 && draw(size) > h * .79) size -= 2;
   g.globalAlpha = 1; draw(size);
 });
-front.add(greet);
+greet.material.side = THREE.FrontSide; greet.position.z = .02;
+// The back face has its own canvas, so it never changes or mirrors while turning.
+const back = canvasPlane(6, 8.8, (g, w, h) => {
+  g.fillStyle = { '1.svg': '#5c0a10', '2.svg': '#08301f', '3.svg': '#0b1c38' }[card.bg] || '#0b1c38';
+  g.beginPath(); g.roundRect(0, 0, w, h, 30); g.fill();
+  g.strokeStyle = g.fillStyle = '#e9c46a'; g.lineWidth = 4; g.strokeRect(36, 36, w - 72, h - 72); g.strokeRect(52, 52, w - 104, h - 104);
+  g.textAlign = 'center'; g.font = '110px serif'; g.fillText('❄', w / 2, h * .3);
+  g.font = 'italic 46px serif'; g.fillText('Thân gửi', w / 2, h * .46);
+  g.font = 'bold 52px serif'; g.fillText(card.title, w / 2, h * .54, w - 160);
+  g.font = 'italic 38px serif'; g.fillText('Giáng sinh an lành', w / 2, h * .68);
+  g.font = '40px serif'; g.fillText('✦  ✦  ✦', w / 2, h * .78);
+});
+back.material.side = THREE.FrontSide; back.rotation.y = Math.PI; back.position.z = -.02;
+const cardGroup = new THREE.Group(); cardGroup.add(greet, back); front.add(cardGroup);
 const photos = await Promise.all(card.photos.map(async (p, i) => {
   const img = await load(p.url);
   const m = canvasPlane(3, 3.5, (g, w, h) => {
@@ -142,7 +171,7 @@ const photos = await Promise.all(card.photos.map(async (p, i) => {
 const acts = [...(isBows ? [5] : card.tree ? [card.tree - 1] : [0, 1, 2]), 3, ...(photos.length ? [4] : [])];
 let act = 0, time = 0, fall = 0, playing = true;
 let leave = 0;
-const next = () => { act = (act + 1) % acts.length; time = 0; leave = 0; };
+const next = () => { act = (act + 1) % acts.length; time = 0; leave = 0; spin = 0; };
 // The card scene only advances through its own button while there are photos to reveal.
 const locked = () => acts[act] === 3 && photos.length > 0;
 $('#next').onclick = () => { if (!locked()) next(); };
@@ -176,7 +205,7 @@ document.body.append(view);
 const fig = view.querySelector('figure');
 let from = '';
 function openPhoto(m) {
-  opened = m; ctl.enabled = false;
+  opened = m;
   const v = m.getWorldPosition(new THREE.Vector3()).project(cam);
   from = `translate(${v.x * W / 2}px, ${(1 - v.y) / 2 * H - innerHeight / 2}px) scale(.3)`;
   const img = view.querySelector('img'); img.src = m.userData.src;
@@ -186,7 +215,7 @@ function openPhoto(m) {
 }
 function closePhoto() {
   if (!opened) return;
-  view.classList.remove('on'); fig.style.transform = from; opened = null; ctl.enabled = true;
+  view.classList.remove('on'); fig.style.transform = from; opened = null;
 }
 view.onclick = e => { if (!fig.contains(e.target)) closePhoto(); };
 addEventListener('keydown', e => { if (e.key === 'Escape') closePhoto(); });
@@ -194,8 +223,10 @@ const mode = document.createElement('button'); mode.textContent = 'Chế độ: 
 $('#bar').append(mode);
 mode.onclick = () => { particleMode = !particleMode; gather = 0; mode.textContent = particleMode ? 'Chế độ: Hạt' : 'Chế độ: Ảnh'; };
 const ray = new THREE.Raycaster();
-let down = null;
-renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; lastX = e.clientX; });
+// Dragging turns only the tree or the card; camera and background never move.
+addEventListener('pointermove', e => { if (down && !opened && acts[act] !== 4) spin += (e.clientX - lastX) * .008; lastX = e.clientX; });
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { down = null; });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
   ray.setFromCamera(new THREE.Vector2(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2), cam);
@@ -213,7 +244,7 @@ addEventListener('pointerup', () => { const D = window.DeviceOrientationEvent; i
 
 let started = false;
 function begin() {
-  started = true; act = 0; time = 0; fall = 0; gather = 0; playing = true;
+  started = true; spin = 0; act = 0; time = 0; fall = 0; gather = 0; playing = true;
   $('#play').textContent = 'Dừng';
   const pos = cloud.geometry.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setXYZ(i, 0, -5, 0);
@@ -246,7 +277,9 @@ renderer.setAnimationLoop(() => {
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
     b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); }); star.rotation.y += dt;
-  cloud.rotation.y = a === 2 ? Math.sin(clock.elapsedTime * .4) : 0;
+  const isTree = a !== 3 && a !== 4;
+  if (isTree && playing && !down && !opened) spin += dt * .25;
+  treeGroup.rotation.y = isTree ? spin : 0; cardGroup.rotation.y = a === 3 ? spin : 0;
   greet.visible = a === 3; greet.scale.setScalar(a === 3 ? .7 + .3 * Math.min(time / 2, 1) : .7);
   const shrink = leave ? Math.max(0, 1 - leave / .6) : 1;
   greet.material.opacity = (playing ? Math.min(time / 2, 1) : 1) * shrink;
@@ -260,15 +293,12 @@ renderer.setAnimationLoop(() => {
     m.position.set(u.x * Math.min(1, cam.aspect), 7 - ((u.y + fall * 1.1) % 14), u.z);
     m.rotation.set(0, Math.sin(fall * .6 + i) * .4, Math.sin(fall * .4 + i) * .15); });
   for (const s of snow) { const p = s.geometry.attributes.position; for (let i = 1; i < p.array.length; i += 3) { p.array[i] -= dt * s.userData.v; if (p.array[i] < -12) p.array[i] = 12; } p.needsUpdate = true; }
-  if (!opened) { world.rotation.y += (px * .4 - world.rotation.y) * k; }
-  front.rotation.copy(world.rotation);
-  if (!opened) {
-    const offset = cam.position.clone().sub(ctl.target), d = offset.length();
-    cam.position.copy(ctl.target).add(offset.setLength(d + (fitDistance(a) - d) * k)); ctl.update();
-  }
+    
+  back.visible = greet.visible; back.scale.copy(greet.scale); back.material.opacity = greet.material.opacity;
+  camDist += (fitDistance(a) - camDist) * k; cam.position.set(0, .5 + camDist * .12, camDist); cam.lookAt(0, .5, 0);
   fx.render();
   renderer.autoClear = false; renderer.clearDepth(); renderer.render(top, cam); renderer.autoClear = true;
-  unwrap.hidden = !(started && a === 3 && photos.length && !leave);
+  unwrap.hidden = !(started && a === 3 && photos.length && !leave && Math.cos(spin) > .8);
   if (!unwrap.hidden) {
     greet.updateWorldMatrix(true, false);
     const c = greet.localToWorld(new THREE.Vector3(-2.7, -3.8, 0)).project(cam);
