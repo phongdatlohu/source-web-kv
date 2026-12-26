@@ -17,9 +17,12 @@ $('#add').onclick=()=>{if($('#items').children.length>=20)return;const d=documen
 d.innerHTML='<img alt=""><input type="file" accept="image/jpeg,image/png,image/webp,image/gif"><input type="text" maxlength="80" placeholder="Kỷ niệm nhé"><button type="button">✕</button>';
 const [img,file,,del]=d.children;file.onchange=()=>{URL.revokeObjectURL(img.src);if(file.files[0])img.src=URL.createObjectURL(file.files[0])};del.onclick=()=>d.remove();$('#items').append(d)};
 $('#add').click();
-$('#f').onsubmit=async e=>{e.preventDefault();const fd=new FormData($('#f'));fd.set('bg',bg);
-for(const d of $('#items').children){const [,file,cap]=d.children;if(file.files[0]){fd.append('photos',file.files[0]);fd.append('captions',cap.value)}}
-$('#go').disabled=true;try{const r=await fetch('/api/cards',{method:'POST',body:fd}),j=await r.json();if(!r.ok)throw Error(j.error);
+$('#f').onsubmit=async e=>{e.preventDefault();const body=Object.fromEntries(new FormData($('#f')));body.bg=bg;body.photos=[];
+$('#go').disabled=true;try{const {upload}=await import('https://esm.sh/@vercel/blob@2.9.0/client');
+for(const d of $('#items').children){const [,file,cap]=d.children,x=file.files[0];if(!x)continue;
+$('#out').textContent='Đang tải ảnh '+(body.photos.length+1)+'…';
+const up=await upload('photos/'+x.name.replace(/[^\w.-]/g,'_'),x,{access:'public',handleUploadUrl:'/api/upload'});body.photos.push({url:up.url,caption:cap.value})}
+const r=await fetch('/api/cards',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw Error(j.error);
 const url=location.origin+'/'+j.slug;$('#out').innerHTML='<input class="w" readonly><button>Sao chép link</button> <button>Xem ngay</button>';
 const [i,c,v]=$('#out').children;i.value=url;c.onclick=()=>{i.select();navigator.clipboard?navigator.clipboard.writeText(url):document.execCommand('copy');c.textContent='Đã sao chép'};v.onclick=()=>location.href=url}
 catch(x){$('#out').textContent=x.message}$('#go').disabled=false};
