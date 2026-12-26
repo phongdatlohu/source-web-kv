@@ -10,7 +10,7 @@ if (!res.ok) { document.body.textContent = card.error; throw Error(card.error); 
 const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = 0.9;
 document.body.append(renderer.domElement);
 const scene = new THREE.Scene(), treeGroup = new THREE.Group();
 scene.background = new THREE.Color(0x030716); scene.add(treeGroup);
@@ -28,7 +28,7 @@ const TALL = { 0: [4.9, 6.4, 2.5], 1: [7.4, 7.6, 3], 2: [5.5, 6.4, 2.5], 5: [5.8
 const fitDistance = a => { const [w, h, depth] = (cam.aspect < 1 && TALL[a]) || FIT[a], t = Math.tan(55 * Math.PI / 360);
   const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
 const fx = new EffectComposer(renderer); fx.addPass(new RenderPass(scene, cam));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .58); fx.addPass(bloom);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .62); fx.addPass(bloom);
 // The canvas stops above the button bar, so buttons never cover the scene.
 const resize = () => {
   W = document.body.clientWidth; H = Math.max(1, document.body.clientHeight - $('#bar').offsetHeight - 24);
@@ -90,36 +90,34 @@ const TREES = Array.from({ length: WIDE ? 48 : 17 }, (_, n) => {
 });
 const LEAVES = [[0x197850, 0x269c6b, 0x45c28d], [0x176f87, 0x2393a3, 0x49b9c4], [0x4c7a29, 0x6c9e36, 0x93bf4e]];
 const paint = new THREE.Color();
-// Soft glow spread across the forest, slightly stronger in the middle and base bands.
+// Top-down gradient: dim at the crown, brightening toward the middle and strongest at the base.
 const lit = (hex, light) => {
-  paint.setHex(hex).multiplyScalar(Math.min(1.05, Math.max(0.16, light)));
+  paint.setHex(hex).multiplyScalar(Math.min(0.95, Math.max(0.14, light)));
   return paint.getHex();
 };
 const forest = (i) => {
   const a = R() * TAU, m = i % 50;
-  if (m < 3) return [Math.cos(a) * RAD, -5, Math.sin(a) * RAD, lit(0x88b0e3, .38 + R() * .14)];
+  if (m < 3) return [Math.cos(a) * RAD, -5, Math.sin(a) * RAD, lit(0x7ca6db, .42 + R() * .14)];
   if (m < 8) {
     const q = Math.sqrt(R());
-    const groundGlow = .38 + .26 * (1 - q * .6);
-    return [Math.cos(a) * q * RAD, -5, Math.sin(a) * q * RAD, lit(q < .65 ? 0x86cce6 : 0x6ba2d1, groundGlow)];
+    const groundGlow = .54 - q * .24;
+    return [Math.cos(a) * q * RAD, -5, Math.sin(a) * q * RAD, lit(q < .65 ? 0x8ad6e8 : 0x6da6d6, groundGlow)];
   }
   if (m < 11) {
     const k = (i / 50 | 0) % 14, b = k * 2.39996 + 1.2, q = Math.sqrt((k + .5) / 14) * RAD * .86;
     const [gx, gy, gz, gcol] = gift(Math.cos(b) * q, Math.sin(b) * q, .55 + (k % 3) * .15, k);
-    return [gx, gy, gz, lit(gcol, .66)];
+    return [gx, gy, gz, lit(gcol, .68)];
   }
   const n = (i * 7 + (i / 50 | 0)) % TREES.length, [x, z, s] = TREES[n], H = TALLEST * s;
-  if (m < 13) return [x + Math.cos(a) * .1, -5 + R() * H * .25, z + Math.sin(a) * .1, lit(0xa87850, .5)];
+  if (m < 13) return [x + Math.cos(a) * .1, -5 + R() * H * .25, z + Math.sin(a) * .1, lit(0xa87850, .56)];
   const tier = R() * 7 | 0, f = 1 - Math.sqrt(R()), edge = R() < .75 ? 1 : Math.sqrt(R());
   const r = s * CROWN * (1 - tier / 8) * (1 - f * .8) * edge, up = (tier + f * 1.5) / 8.6, y = -5 + H * (.14 + up);
-  // Peak brightness sits in the lower-mid and mid bands, tapering toward the tip.
-  const midBand = Math.exp(-((up - .5) ** 2) / .09);
-  const lowBand = Math.exp(-((up - .18) ** 2) / .08) * .8;
-  const tipFade = 1 - Math.pow(up, 1.7) * .52;
-  const radialSpread = .88 + .18 * Math.cos(a * 2 + up * 2);
-  const glow = (.42 + .24 * midBand + .2 * lowBand) * tipFade * radialSpread * (edge === 1 ? 1.05 : .88);
+  // Smooth falloff from bottom (1.0) -> mid (~0.62) -> tip (~0.24).
+  const descent = Math.pow(1 - up, 1.35);
+  const midLift = Math.exp(-((up - .42) ** 2) / .14) * .22;
+  const glow = (.22 + .56 * descent + midLift) * (edge === 1 ? 1.04 : .9);
   const roll = R();
-  const baseCol = roll < .024 ? [0x6fd4eb, 0xe8cf8e, 0x7ad9c4, 0x8bb6e8][R() * 4 | 0] : (roll < .08 ? 0xa7dceb : LEAVES[n % 3][tier % 3]);
+  const baseCol = roll < .02 ? [0x6fd4eb, 0xe8cf8e, 0x7ad9c4, 0x8bb6e8][R() * 4 | 0] : (roll < .065 ? 0xa7dceb : LEAVES[n % 3][tier % 3]);
   return [x + Math.cos(a) * r, y - (edge === 1 ? .1 * s : 0), z + Math.sin(a) * r, lit(baseCol, glow)];
 };
 // Solves camera distance and target so the disc spans the screen minus about 2 cm per side.
@@ -356,9 +354,9 @@ renderer.setAnimationLoop(() => {
     cur.needsUpdate = true;
   }
   star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1;
-  bloom.strength = (a === 1 ? (WIDE ? .14 : .20) : a === 5 ? .32 : .45) * (small ? .72 : 1);
+  bloom.strength = (a === 1 ? (WIDE ? .09 : .14) : a === 5 ? .32 : .45) * (small ? .72 : 1);
   cloud.material.blending = a === 1 ? THREE.NormalBlending : THREE.AdditiveBlending;
-  cloud.material.size = a === 1 ? (WIDE ? .060 : .076) / Math.tan(cam.fov * Math.PI / 360) : .08;
+  cloud.material.size = a === 1 ? (WIDE ? .058 : .074) / Math.tan(cam.fov * Math.PI / 360) : .08;
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
     b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); });
