@@ -9,6 +9,8 @@ if (!res.ok) { document.body.textContent = card.error; throw Error(card.error); 
 
 const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
 document.body.append(renderer.domElement);
 const scene = new THREE.Scene(), treeGroup = new THREE.Group();
 scene.background = new THREE.Color(0x030716); scene.add(treeGroup);
@@ -26,7 +28,7 @@ const TALL = { 0: [4.9, 6.4, 2.5], 1: [7.4, 7.6, 3], 2: [5.5, 6.4, 2.5], 5: [5.8
 const fitDistance = a => { const [w, h, depth] = (cam.aspect < 1 && TALL[a]) || FIT[a], t = Math.tan(55 * Math.PI / 360);
   const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
 const fx = new EffectComposer(renderer); fx.addPass(new RenderPass(scene, cam));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .35); fx.addPass(bloom);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .42, .35, .52); fx.addPass(bloom);
 // The canvas stops above the button bar, so buttons never cover the scene.
 const resize = () => {
   W = document.body.clientWidth; H = Math.max(1, document.body.clientHeight - $('#bar').offsetHeight - 24);
@@ -82,25 +84,35 @@ const spiral = (i, h) => {
 // Round forest: trees sit on a golden-angle spiral inside a level disc.
 const WIDE = innerWidth > innerHeight;
 const RAD = WIDE ? 12 : 6.5, TALLEST = WIDE ? 4.8 : 8.5, CROWN = WIDE ? 1.5 : 1.7;
-const TREES = Array.from({ length: WIDE ? 48 : 17 }, (_, n, all) => {
+const TREES = Array.from({ length: WIDE ? 48 : 17 }, (_, n) => {
   const q = Math.sqrt((n + .5) / (WIDE ? 48 : 17)), a = n * 2.39996;
   return [Math.cos(a) * q * RAD * .9, Math.sin(a) * q * RAD * .9, (.62 + .38 * (n * .618 % 1)) * (1.12 - .25 * q)];
 });
-const LEAVES = [[0x1f8a5c, 0x2fb377, 0x55d99a], [0x1c7f96, 0x2aa7b8, 0x5fd4dc], [0x5c9130, 0x80b83c, 0xb2dc5c]];
+const LEAVES = [[0x196b49, 0x268f63, 0x45b384], [0x17657a, 0x238796, 0x4bb0ba], [0x477326, 0x659432, 0x8db84b]];
 const paint = new THREE.Color();
-// The composer shows linear values, so pre-brighten; light scales the color like moonlight.
-const lit = (hex, light) => paint.set(hex).convertLinearToSRGB().multiplyScalar(light).getHex();
+// Soft moonlight scaling without SRGB double-brightening or bloom glare.
+const lit = (hex, light) => {
+  paint.setHex(hex).multiplyScalar(Math.min(1.15, Math.max(0.12, light)));
+  return paint.getHex();
+};
 const forest = (i) => {
   const a = R() * TAU, m = i % 50;
-  if (m < 3) return [Math.cos(a) * RAD, -5, Math.sin(a) * RAD, lit(0x9fc4ff, WIDE ? .3 + R() * .2 : .7 + R() * .3)];
-  if (m < 8) { const q = Math.sqrt(R()); return [Math.cos(a) * q * RAD, -5, Math.sin(a) * q * RAD, q < .55 ? lit(0xffc98a, .75 - q * .6) : lit(0x8fb0e8, .35 + R() * .35)]; }
-  if (m < 11) { const k = (i / 50 | 0) % 14, b = k * 2.39996 + 1.2, q = Math.sqrt((k + .5) / 14) * RAD * .86; return gift(Math.cos(b) * q, Math.sin(b) * q, .55 + (k % 3) * .15, k); }
+  if (m < 3) return [Math.cos(a) * RAD, -5, Math.sin(a) * RAD, lit(0x7fa3d4, WIDE ? .26 + R() * .14 : .48 + R() * .2)];
+  if (m < 8) {
+    const q = Math.sqrt(R());
+    return [Math.cos(a) * q * RAD, -5, Math.sin(a) * q * RAD, q < .55 ? lit(0xd6a672, .45 - q * .25) : lit(0x6e8ec4, .24 + R() * .18)];
+  }
+  if (m < 11) {
+    const k = (i / 50 | 0) % 14, b = k * 2.39996 + 1.2, q = Math.sqrt((k + .5) / 14) * RAD * .86;
+    const [gx, gy, gz, gcol] = gift(Math.cos(b) * q, Math.sin(b) * q, .55 + (k % 3) * .15, k);
+    return [gx, gy, gz, lit(gcol, .65)];
+  }
   const n = (i * 7 + (i / 50 | 0)) % TREES.length, [x, z, s] = TREES[n], H = TALLEST * s;
-  if (m < 13) return [x + Math.cos(a) * .1, -5 + R() * H * .25, z + Math.sin(a) * .1, lit(0xc08455, .55 + R() * .3)];
+  if (m < 13) return [x + Math.cos(a) * .1, -5 + R() * H * .25, z + Math.sin(a) * .1, lit(0x9e6d47, .42 + R() * .18)];
   const tier = R() * 7 | 0, f = 1 - Math.sqrt(R()), edge = R() < .75 ? 1 : Math.sqrt(R());
   const r = s * CROWN * (1 - tier / 8) * (1 - f * .8) * edge, up = (tier + f * 1.5) / 8.6, y = -5 + H * (.14 + up);
-  const moon = (WIDE ? .4 : .45) + (WIDE ? .42 : .7) * Math.max(0, -.55 * Math.cos(a) + .7 * Math.sin(a) + .35) * edge + up * (WIDE ? .14 : .25);
-  const roll = R(), color = roll < .03 ? [0xff5a6e, 0xffd45c, 0xff86d0, 0x6fb4ff][R() * 4 | 0] : lit(roll < .09 ? 0xd8ecff : LEAVES[n % 3][tier % 3], moon);
+  const moon = (WIDE ? .35 : .42) + (WIDE ? .32 : .45) * Math.max(0, -.55 * Math.cos(a) + .7 * Math.sin(a) + .35) * edge + up * (WIDE ? .12 : .18);
+  const roll = R(), color = roll < .018 ? lit([0xe85a6c, 0xe8be54, 0xd47ec0, 0x67a3e6][R() * 4 | 0], .72) : lit(roll < .07 ? 0xb4cde8 : LEAVES[n % 3][tier % 3], moon);
   return [x + Math.cos(a) * r, y - (edge === 1 ? .1 * s : 0), z + Math.sin(a) * r, color];
 };
 // Solves camera distance and target so the disc spans the screen minus about 2 cm per side.
@@ -336,12 +348,14 @@ renderer.setAnimationLoop(() => {
     for (let i = 0; i < cur.array.length; i++) if (i < limit) cur.array[i] += (to[i] - cur.array[i]) * k;
     cur.needsUpdate = true;
   }
-  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = (a === 1 ? (WIDE ? .12 : .38) : a === 5 ? .32 : .45) * (small ? .65 : 1);
-  cloud.material.blending = a === 1 && WIDE ? THREE.NormalBlending : THREE.AdditiveBlending;
-  cloud.material.size = a === 1 ? (WIDE ? .06 : .085) / Math.tan(cam.fov * Math.PI / 360) : .08;
+  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1;
+  bloom.strength = (a === 1 ? (WIDE ? .08 : .22) : a === 5 ? .32 : .45) * (small ? .65 : 1);
+  cloud.material.blending = a === 1 ? THREE.NormalBlending : THREE.AdditiveBlending;
+  cloud.material.size = a === 1 ? (WIDE ? .048 : .068) / Math.tan(cam.fov * Math.PI / 360) : .08;
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
-    b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); }); star.rotation.y = -treeGroup.rotation.y; star.scale.setScalar(1 + Math.sin(clock.elapsedTime * 3) * .06);
+    b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); });
+  star.rotation.y = -treeGroup.rotation.y; star.scale.setScalar(1 + Math.sin(clock.elapsedTime * 3) * .06);
   const isTree = a !== 3 && a !== 4;
   if (isTree && playing && !down && !opened) spin += dt * .25;
   treeGroup.rotation.y = isTree ? spin : 0; cardGroup.rotation.y = a === 3 ? spin : 0;
@@ -349,7 +363,7 @@ renderer.setAnimationLoop(() => {
   const shrink = leave ? Math.max(0, 1 - leave / .6) : 1;
   greet.material.opacity = (playing ? Math.min(time / 2, 1) : 1) * shrink;
   greet.scale.multiplyScalar(.3 + .7 * shrink);
-    if (a === 4 && playing && !opened) fall += dt;
+  if (a === 4 && playing && !opened) fall += dt;
   gather = a === 4 ? Math.min(1, gather + dt / 1.8) : 0;
   uniforms.m.value = 1 - (1 - gather) ** 3;
   uniforms.scale.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
@@ -358,7 +372,7 @@ renderer.setAnimationLoop(() => {
     m.position.set(u.x * Math.min(1, cam.aspect), 7 - ((u.y + fall * 1.1) % 14), u.z);
     m.rotation.set(0, Math.sin(fall * .6 + i) * .4, Math.sin(fall * .4 + i) * .15); });
   for (const s of snow) { const p = s.geometry.attributes.position; for (let i = 1; i < p.array.length; i += 3) { p.array[i] -= dt * s.userData.v; if (p.array[i] < -12) p.array[i] = 12; } p.needsUpdate = true; }
-    
+
   back.visible = greet.visible; back.scale.copy(greet.scale); back.material.opacity = greet.material.opacity;
   const view = a === 1 ? (forestFit ||= fitForest()) : { d: fitDistance(a), ty: .5, e: .12, fov: 55 };
   camDist += (view.d - camDist) * k; camY += (view.ty - camY) * k; camElev += (view.e - camElev) * k;
