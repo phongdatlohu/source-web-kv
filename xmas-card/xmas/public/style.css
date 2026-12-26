@@ -20,3 +20,10 @@ canvas{display:block;touch-action:none}
 #bar button:disabled{opacity:.4;cursor:default}
 #preview{aspect-ratio:750/1105;max-width:360px;margin:8px auto;justify-content:flex-start;padding:calc(min(360px,100vw - 40px)*.3) 28px 0}
 #preview h2{margin:0 0 8px}
+html.show,html.show body{margin:0;position:fixed;inset:0;overflow:hidden;width:100vw;height:100vh;height:100dvh;touch-action:none;overscroll-behavior:none;background:#030716;-webkit-user-select:none;user-select:none}
+html.show #bar{display:flex;flex-wrap:nowrap;justify-content:center;gap:12px;bottom:12px}
+html.show #bar button{margin:0;min-height:48px;padding:6px 18px;border-radius:24px}
+@media (orientation:portrait){
+html.show #bar{width:auto;max-width:none;left:8px;right:8px;gap:6px}
+html.show #bar button{flex:1 1 0;min-width:0;padding:4px 2px;font-size:13px;line-height:1.2;border-radius:16px}
+}
