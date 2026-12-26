@@ -21,7 +21,7 @@ let spin = 0, camDist = 18, down = null, lastX = 0;
 for (const type of ['wheel', 'gesturestart', 'dblclick', 'touchmove']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
 let W = 1, H = 1;
 // Per scene: half width, half height and depth toward the camera that must stay in frame.
-const FIT = [[4.9, 6, 4.9], [8.5, 6, 4], [6.6, 6, 6.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
+const FIT = [[5.2, 6.4, 5], [8.5, 6, 4], [6, 6.4, 5.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
 const fitDistance = a => { const [w, h, depth] = FIT[a], t = Math.tan(cam.fov * Math.PI / 360);
   const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
 const fx = new EffectComposer(renderer); if (small) fx.setPixelRatio(1); fx.addPass(new RenderPass(scene, cam));
@@ -35,7 +35,7 @@ addEventListener('resize', resize); resize();
 
 const dotCanvas = document.createElement('canvas'); dotCanvas.width = dotCanvas.height = 32;
 const dg = dotCanvas.getContext('2d'), glow = dg.createRadialGradient(16, 16, 2, 16, 16, 16);
-glow.addColorStop(0, '#fff'); glow.addColorStop(.55, '#fff'); glow.addColorStop(1, '#fff0'); dg.fillStyle = glow; dg.fillRect(0, 0, 32, 32);
+glow.addColorStop(0, '#fff'); glow.addColorStop(.8, '#fff'); glow.addColorStop(1, '#fff0'); dg.fillStyle = glow; dg.fillRect(0, 0, 32, 32);
 const dot = new THREE.CanvasTexture(dotCanvas);
 function points(n, fn, size) {
   const g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), c = new Float32Array(n * 3), col = new THREE.Color();
@@ -48,27 +48,51 @@ const box = (w, h, d) => [(R() - .5) * w, (R() - .5) * h, (R() - .5) * d];
 scene.add(points(1500, () => { const v = new THREE.Vector3().randomDirection().multiplyScalar(120); return [v.x, v.y, v.z]; }, .5));
 const snow = [[900, .08, 1], [500, .15, 1.8]].map(([n, s, v]) => { const o = points(n, () => box(40, 24, 30), s); o.userData.v = v; scene.add(o); return o; });
 
-const N = innerWidth < 700 ? 7000 : 16000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
-const spiral = (i, t) => { const s = i % 4, a = t * TAU * 11 + s * TAU / 4, r = (1 - t) * 4.6 + .08 + (R() - .5) * .16; return [Math.cos(a) * r, t * 10 - 5 + (R() - .5) * .08, Math.sin(a) * r, COL[s]]; };
+const N = innerWidth < 700 ? 11000 : 26000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
+// Shared tiered pine: h runs 0..1 bottom to top, so both trees grow from the base.
+const pineRadius = (h, f) => (1 - h) * 4.5 * (1 - f * .5) + .15;
+const needle = (h, colors, tip) => {
+  const f = (h * 8) % 1, a = R() * TAU, outer = R() < .72, r = pineRadius(h, f) * (outer ? 1 - R() * .06 : Math.sqrt(R()));
+  return [Math.cos(a) * r, h * 9.6 - 5 - (outer ? (1 - f) * .15 : 0), Math.sin(a) * r, outer && f < .14 ? tip : colors[R() * 3 | 0]];
+};
+const bauble = (h, colors) => {
+  const n = h * 48 | 0, y = n / 48 * .9 + .03, a = n * 2.4, r = pineRadius(y, (y * 8) % 1) + .1;
+  const v = new THREE.Vector3().randomDirection().multiplyScalar(.17);
+  return [Math.cos(a) * r + v.x, y * 9.6 - 5 + v.y, Math.sin(a) * r + v.z, colors[n % colors.length]];
+};
+// Classic tree: golden spiral ribbon with red and white baubles.
+const spiral = (i, h) => {
+  const m = i % 100;
+  if (m < 20) { const a = h * TAU * 6 + (R() - .5) * .08, r = (1 - h) * 4.6 + .35; return [Math.cos(a) * r, h * 9.6 - 5 + (R() - .5) * .14, Math.sin(a) * r, R() < .2 ? 0xffffff : 0xffc23d]; }
+  if (m < 32) return bauble(h, [0xff3b4e, 0xffe9b0, 0xff3b4e, 0xffffff]);
+  if (m < 36) { const a = R() * TAU; return [Math.cos(a) * .45, -5 - R() * .7, Math.sin(a) * .45, 0x9a6238]; }
+  return needle(h, [0x12704a, 0x1fa365, 0x38c983], 0xb8ffd0);
+};
 // x, z, size. The ground is a level disc, so turning the forest never tilts it.
 const TREES = [[0, 1.5, 1], [-3.6, 3, .72], [3.8, 2.6, .8], [-5.8, -.5, .9], [5.9, -.8, .68], [-1.8, -2.8, .95], [2.4, -3.2, .86], [-4.2, -4.4, .62], [5, -4.4, .74], [0, -6, .7], [-6.4, 2.6, .46], [6.4, 2.4, .5], [1.6, 5, .42], [-2, 5.4, .36]];
 const BAG = TREES.flatMap((tr, n) => Array(Math.round(tr[2] * tr[2] * 10)).fill(n));
 const forest = (i) => {
   const a = R() * TAU;
-  if (i % 7 === 0) { const r = 8.4 * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .15 ? 0xbcd4ff : 0x354a75]; }
+  if (i % 12 === 0) { const r = 8.4 * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .25 ? 0xe4f0ff : 0x6f8cc4]; }
   const [x, z, s] = TREES[BAG[i % BAG.length]], H = 8.5 * s;
-  if (i % 19 === 0) return [x + Math.cos(a) * .14 * s, -5 + R() * H * .3, z + Math.sin(a) * .14 * s, 0x8a5a38];
+  if (i % 19 === 0) return [x + Math.cos(a) * .14 * s, -5 + R() * H * .3, z + Math.sin(a) * .14 * s, 0xc08455];
   const tier = R() * 7 | 0, f = R() * R(), edge = R() < .7 ? 1 : Math.sqrt(R());
   const r = s * 2.2 * (1 - tier / 8) * (1 - f * .8) * edge, y = -5 + H * (.14 + (tier + f * 1.5) / 8.6);
-  const color = f < .06 && edge === 1 ? 0xe4f2ff : i % 41 === 0 ? 0xffc864 : [0x14603f, 0x1d8a58, 0x2fb573][tier % 3];
+  const color = f < .06 && edge === 1 ? 0xe4f2ff : i % 41 === 0 ? 0xffc864 : [0x249a62, 0x3fd189, 0x7df2b4][tier % 3];
   return [x + Math.cos(a) * r, y - (edge === 1 ? .12 * s : 0), z + Math.sin(a) * r, color];
 };
-const rings = (i) => {
-  if (i % 10 === 0) return [(R() - .5) * .08, R() * 10.6 - 5, (R() - .5) * .08, 0xfff1c4];
-  const k = i % 12, r = 4.8 - k * .39, y = k * .86 - 5, color = k % 2 ? 0x8fd8ff : 0xffe2a0;
-  if (i % 6 === 1) { const a = (i % 16) / 16 * TAU + k * .2, q = R() * r; return [Math.cos(a) * q, y + (r - q) * .12, Math.sin(a) * q, 0x5f86b8]; }
-  if (i % 53 === 2) return [...box(12, 11, 12), color];
-  const a = R() * TAU; return [Math.cos(a) * r, y, Math.sin(a) * r, color];
+// Crystal tree: ice needles, three thin halos and gift boxes at the foot.
+const rings = (i, h) => {
+  const m = i % 100;
+  if (m < 14) { const k = i % 3, y = [.14, .42, .7][k], a = R() * TAU, r = (1 - y) * 4.5 + 1.1; return [Math.cos(a) * r, y * 9.6 - 5 + Math.sin(a * 2 + k) * .18, Math.sin(a) * r, k === 1 ? 0xffe2a0 : 0xaee4ff]; }
+  if (m < 24) return bauble(h, [0xffffff, 0x8fe6ff, 0xc9b6ff]);
+  if (m < 33) {
+    const k = (i / 100 | 0) % 6, a = k / 6 * TAU + .3, q = [R() - .5, R() - .5, R() - .5];
+    q[R() * 3 | 0] = R() < .5 ? -.5 : .5;
+    const ribbon = Math.abs(q[0]) < .09 || Math.abs(q[2]) < .09;
+    return [Math.cos(a) * 4.9 + q[0] * .9, -5.2 + q[1] * .9, Math.sin(a) * 4.9 + q[2] * .9, ribbon ? 0xffe08a : [0xff5566, 0x4f8cff, 0x9b6bff][k % 3]];
+  }
+  return needle(h, [0x2b6cb0, 0x45a7dd, 0x86d4f5], 0xffffff);
 };
 const dust = () => [(R() - .5) * 44, (R() - .5) * 30, -6 - R() * 14, R() < .12 ? 0x8fa6d8 : 0x1c2748];
 const burst = () => [...box(30, 20, 20), pick(R() * 4 | 0)];
@@ -273,10 +297,11 @@ renderer.setAnimationLoop(() => {
     for (let i = 0; i < cur.array.length; i++) if (i < limit) cur.array[i] += (to[i] - cur.array[i]) * k;
     cur.needsUpdate = true;
   }
-  star.visible = started && (a === 0 || a === 5);
+  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = a === 5 ? 5.6 : 5.1;
+  cloud.material.size = a === 1 ? .11 : .08;
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
-    b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); }); star.rotation.y += dt;
+    b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); }); star.rotation.y = -treeGroup.rotation.y; star.scale.setScalar(1 + Math.sin(clock.elapsedTime * 3) * .06);
   const isTree = a !== 3 && a !== 4;
   if (isTree && playing && !down && !opened) spin += dt * .25;
   treeGroup.rotation.y = isTree ? spin : 0; cardGroup.rotation.y = a === 3 ? spin : 0;
