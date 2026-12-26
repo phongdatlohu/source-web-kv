@@ -8,7 +8,7 @@ const card = await res.json();
 if (!res.ok) { document.body.textContent = card.error; throw Error(card.error); }
 
 const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 document.body.append(renderer.domElement);
 const scene = new THREE.Scene(), treeGroup = new THREE.Group();
 scene.background = new THREE.Color(0x030716); scene.add(treeGroup);
@@ -21,10 +21,11 @@ let spin = 0, camDist = 18, down = null, lastX = 0;
 for (const type of ['wheel', 'gesturestart', 'dblclick', 'touchmove']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
 let W = 1, H = 1;
 // Per scene: half width, half height and depth toward the camera that must stay in frame.
-const FIT = [[5.2, 6.4, 5], [8.8, 7.6, 6], [6, 6.4, 5.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
-const fitDistance = a => { const [w, h, depth] = FIT[a], t = Math.tan(cam.fov * Math.PI / 360);
+const FIT = [[5.2, 6.4, 5], [12, 7.6, 7], [6, 6.4, 5.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
+const TALL = { 0: [4.9, 6.4, 2.5], 1: [7.4, 7.6, 3], 2: [5.5, 6.4, 2.5], 5: [5.8, 6.4, 3] };
+const fitDistance = a => { const [w, h, depth] = (cam.aspect < 1 && TALL[a]) || FIT[a], t = Math.tan(cam.fov * Math.PI / 360);
   const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
-const fx = new EffectComposer(renderer); if (small) fx.setPixelRatio(1); fx.addPass(new RenderPass(scene, cam));
+const fx = new EffectComposer(renderer); fx.addPass(new RenderPass(scene, cam));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .35); fx.addPass(bloom);
 // The canvas stops above the button bar, so buttons never cover the scene.
 const resize = () => {
@@ -78,12 +79,14 @@ const spiral = (i, h) => {
 };
 // x, z, size. The ground is a level disc, so turning the forest never tilts it.
 const TREES = [[0, 1.5, 1], [-3.6, 3, .72], [3.8, 2.6, .8], [-5.8, -.5, .9], [5.9, -.8, .68], [-1.8, -2.8, .95], [2.4, -3.2, .86], [-4.2, -4.4, .62], [5, -4.4, .74], [0, -6, .7], [-6.4, 2.6, .46], [6.4, 2.4, .5], [1.6, 5, .42], [-2, 5.4, .36]];
+const WIDE = innerWidth > innerHeight;
+if (WIDE) TREES.push([-9, 1, .72], [9.2, .6, .78], [-10.6, -2.5, .6], [10.8, -2.8, .56], [-8, -4.8, .66], [8.2, -5, .7]);
 const BAG = TREES.flatMap((tr, n) => Array(Math.round(tr[2] * tr[2] * 10)).fill(n));
 const LEAVES = [[0x17704a, 0x239a62, 0x35bd7c], [0x14667a, 0x1f8c9c, 0x35b0b8], [0x4a7a22, 0x669c2e, 0x86bc45]];
 const GIFTS = [[-2.4, 4.2], [1, 3.9], [2.9, 4.6], [-5, 2], [5, 1.2], [-.9, 6], [.6, -.6], [-3.3, .8], [3.2, .2]];
 const forest = (i) => {
   const a = R() * TAU;
-  if (i % 12 === 0) { const r = 8.4 * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .2 ? 0xbcd4f4 : 0x52699c]; }
+  if (i % 12 === 0) { const r = (WIDE ? 11.8 : 8.4) * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .2 ? 0xbcd4f4 : 0x52699c]; }
   if (i % 12 === 1) { const k = (i / 12 | 0) % GIFTS.length; return gift(...GIFTS[k], .65 + (k % 3) * .2, k); }
   const n = BAG[i % BAG.length], [x, z, s] = TREES[n], H = 8.5 * s;
   if (i % 19 === 0) return [x + Math.cos(a) * .14 * s, -5 + R() * H * .3, z + Math.sin(a) * .14 * s, 0x9a6a42];
@@ -310,7 +313,10 @@ renderer.setAnimationLoop(() => {
     for (let i = 0; i < cur.array.length; i++) if (i < limit) cur.array[i] += (to[i] - cur.array[i]) * k;
     cur.needsUpdate = true;
   }
-  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = a === 1 ? .2 : a === 5 ? .32 : .45;
+  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = (a === 1 ? .2 : a === 5 ? .32 : .45) * (small ? .65 : 1);
+  // Portrait screens are width-limited, so the forest gets taller instead of shrinking.
+  treeGroup.scale.y += ((a === 1 && cam.aspect < 1 ? 1.5 : 1) - treeGroup.scale.y) * k;
+  treeGroup.position.y = (treeGroup.scale.y - 1) * 3.2;
   cloud.material.size = a === 1 ? .11 : .08;
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
