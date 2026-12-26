@@ -19,18 +19,18 @@ let opened = null, particleMode = true, gather = 0;
 const cam = new THREE.PerspectiveCamera(55, 1, .1, 300); cam.position.set(0, 1.5, 18);
 let spin = 0, camDist = 18, down = null, lastX = 0;
 for (const type of ['wheel', 'gesturestart', 'dblclick', 'touchmove']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
-let W = 1, H = 1;
+let W = 1, H = 1, forestFit = null, camY = .5, camElev = .12;
 // Per scene: half width, half height and depth toward the camera that must stay in frame.
 const FIT = [[5.2, 6.4, 5], [12, 7.6, 7], [6, 6.4, 5.6], [3.2, 4.9, .5], [6, 6.5, 2], [6.6, 6, 6.6]];
 const TALL = { 0: [4.9, 6.4, 2.5], 1: [7.4, 7.6, 3], 2: [5.5, 6.4, 2.5], 5: [5.8, 6.4, 3] };
-const fitDistance = a => { const [w, h, depth] = (cam.aspect < 1 && TALL[a]) || FIT[a], t = Math.tan(cam.fov * Math.PI / 360);
+const fitDistance = a => { const [w, h, depth] = (cam.aspect < 1 && TALL[a]) || FIT[a], t = Math.tan(55 * Math.PI / 360);
   const hw = a === 4 ? 5.5 * Math.min(1, cam.aspect) + 1.6 : w; return depth + Math.max(h / t, hw / (t * cam.aspect)); };
 const fx = new EffectComposer(renderer); fx.addPass(new RenderPass(scene, cam));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .45, .35, .35); fx.addPass(bloom);
 // The canvas stops above the button bar, so buttons never cover the scene.
 const resize = () => {
   W = document.body.clientWidth; H = Math.max(1, document.body.clientHeight - $('#bar').offsetHeight - 24);
-  cam.aspect = W / H; cam.updateProjectionMatrix(); renderer.setSize(W, H); fx.setSize(W, H);
+  cam.aspect = W / H; cam.updateProjectionMatrix(); renderer.setSize(W, H); fx.setSize(W, H); forestFit = null;
 };
 addEventListener('resize', resize); resize();
 
@@ -47,9 +47,11 @@ function points(n, fn, size) {
 }
 const box = (w, h, d) => [(R() - .5) * w, (R() - .5) * h, (R() - .5) * d];
 scene.add(points(1500, () => { const v = new THREE.Vector3().randomDirection().multiplyScalar(120); return [v.x, v.y, v.z]; }, .5));
+// Fine star layer, denser than the large stars.
+scene.add(points(4500, i => { const v = new THREE.Vector3().randomDirection().multiplyScalar(100); return [v.x, v.y, v.z, [0xffffff, 0xbcd4ff, 0xffe6b8][i % 3]]; }, .24));
 const snow = [[900, .08, 1], [500, .15, 1.8]].map(([n, s, v]) => { const o = points(n, () => box(40, 24, 30), s); o.userData.v = v; scene.add(o); return o; });
 
-const N = innerWidth < 700 ? 11000 : 26000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
+const N = innerWidth < 700 ? 15000 : 36000, COL = [0xffc864, 0xff7a7a, 0x4fe0c0, 0xffffff], pick = i => COL[i % 4];
 // Points on the surface of a ribboned gift box standing on the ground.
 const WRAP = [0xe8324a, 0x2f7bff, 0x9b4dff, 0xff8a1f, 0x14b88a, 0xff4fa3];
 const gift = (x, z, size, k) => {
@@ -77,24 +79,45 @@ const spiral = (i, h) => {
   if (m < 36) { const a = R() * TAU; return [Math.cos(a) * .45, -5 - R() * .7, Math.sin(a) * .45, 0x9a6238]; }
   return needle(h, [0x12704a, 0x1fa365, 0x38c983], 0xb8ffd0);
 };
-// x, z, size. The ground is a level disc, so turning the forest never tilts it.
-const TREES = [[0, 1.5, 1], [-3.6, 3, .72], [3.8, 2.6, .8], [-5.8, -.5, .9], [5.9, -.8, .68], [-1.8, -2.8, .95], [2.4, -3.2, .86], [-4.2, -4.4, .62], [5, -4.4, .74], [0, -6, .7], [-6.4, 2.6, .46], [6.4, 2.4, .5], [1.6, 5, .42], [-2, 5.4, .36]];
+// Round forest: trees sit on a golden-angle spiral inside a level disc.
 const WIDE = innerWidth > innerHeight;
-if (WIDE) TREES.push([-9, 1, .72], [9.2, .6, .78], [-10.6, -2.5, .6], [10.8, -2.8, .56], [-8, -4.8, .66], [8.2, -5, .7]);
-const BAG = TREES.flatMap((tr, n) => Array(Math.round(tr[2] * tr[2] * 10)).fill(n));
-const LEAVES = [[0x17704a, 0x239a62, 0x35bd7c], [0x14667a, 0x1f8c9c, 0x35b0b8], [0x4a7a22, 0x669c2e, 0x86bc45]];
-const GIFTS = [[-2.4, 4.2], [1, 3.9], [2.9, 4.6], [-5, 2], [5, 1.2], [-.9, 6], [.6, -.6], [-3.3, .8], [3.2, .2]];
+const RAD = WIDE ? 12 : 6.5, TALLEST = WIDE ? 4.8 : 8.5, CROWN = WIDE ? 1.5 : 1.7;
+const TREES = Array.from({ length: WIDE ? 48 : 17 }, (_, n, all) => {
+  const q = Math.sqrt((n + .5) / (WIDE ? 48 : 17)), a = n * 2.39996;
+  return [Math.cos(a) * q * RAD * .9, Math.sin(a) * q * RAD * .9, (.62 + .38 * (n * .618 % 1)) * (1.12 - .25 * q)];
+});
+const LEAVES = [[0x1f8a5c, 0x2fb377, 0x55d99a], [0x1c7f96, 0x2aa7b8, 0x5fd4dc], [0x5c9130, 0x80b83c, 0xb2dc5c]];
+const paint = new THREE.Color();
+// The composer shows linear values, so pre-brighten; light scales the color like moonlight.
+const lit = (hex, light) => paint.set(hex).convertLinearToSRGB().multiplyScalar(light).getHex();
 const forest = (i) => {
-  const a = R() * TAU;
-  if (i % 12 === 0) { const r = (WIDE ? 11.8 : 8.4) * Math.sqrt(R()); return [Math.cos(a) * r, -5, Math.sin(a) * r, R() < .2 ? 0xbcd4f4 : 0x52699c]; }
-  if (i % 12 === 1) { const k = (i / 12 | 0) % GIFTS.length; return gift(...GIFTS[k], .65 + (k % 3) * .2, k); }
-  const n = BAG[i % BAG.length], [x, z, s] = TREES[n], H = 8.5 * s;
-  if (i % 19 === 0) return [x + Math.cos(a) * .14 * s, -5 + R() * H * .3, z + Math.sin(a) * .14 * s, 0x9a6a42];
-  const tier = R() * 7 | 0, f = 1 - Math.sqrt(R()), edge = R() < .7 ? 1 : Math.sqrt(R());
-  const r = s * 2.2 * (1 - tier / 8) * (1 - f * .8) * edge, y = -5 + H * (.14 + (tier + f * 1.5) / 8.6);
-  const roll = R(), color = roll < .035 ? [0xff4560, 0xffc83d, 0xff6fc4, 0x4f9dff][R() * 4 | 0] : roll < .11 ? 0xcfe2f2 : LEAVES[n % 3][tier % 3];
-  return [x + Math.cos(a) * r, y - (edge === 1 ? .12 * s : 0), z + Math.sin(a) * r, color];
+  const a = R() * TAU, m = i % 50;
+  if (m < 3) return [Math.cos(a) * RAD, -5, Math.sin(a) * RAD, lit(0x9fc4ff, .7 + R() * .3)];
+  if (m < 8) { const q = Math.sqrt(R()); return [Math.cos(a) * q * RAD, -5, Math.sin(a) * q * RAD, q < .55 ? lit(0xffc98a, .75 - q * .6) : lit(0x8fb0e8, .35 + R() * .35)]; }
+  if (m < 11) { const k = (i / 50 | 0) % 14, b = k * 2.39996 + 1.2, q = Math.sqrt((k + .5) / 14) * RAD * .86; return gift(Math.cos(b) * q, Math.sin(b) * q, .55 + (k % 3) * .15, k); }
+  const n = (i * 7 + (i / 50 | 0)) % TREES.length, [x, z, s] = TREES[n], H = TALLEST * s;
+  if (m < 13) return [x + Math.cos(a) * .1, -5 + R() * H * .25, z + Math.sin(a) * .1, lit(0xc08455, .55 + R() * .3)];
+  const tier = R() * 7 | 0, f = 1 - Math.sqrt(R()), edge = R() < .75 ? 1 : Math.sqrt(R());
+  const r = s * CROWN * (1 - tier / 8) * (1 - f * .8) * edge, up = (tier + f * 1.5) / 8.6, y = -5 + H * (.14 + up);
+  const moon = .45 + .7 * Math.max(0, -.55 * Math.cos(a) + .7 * Math.sin(a) + .35) * edge + up * .25;
+  const roll = R(), color = roll < .03 ? [0xff5a6e, 0xffd45c, 0xff86d0, 0x6fb4ff][R() * 4 | 0] : lit(roll < .09 ? 0xd8ecff : LEAVES[n % 3][tier % 3], moon);
+  return [x + Math.cos(a) * r, y - (edge === 1 ? .1 * s : 0), z + Math.sin(a) * r, color];
 };
+// Solves camera distance and target so the disc spans the screen minus about 2 cm per side.
+function fitForest() {
+  const e = WIDE ? .34 : .5, fov = 30, t = Math.tan(fov * Math.PI / 360), probe = new THREE.PerspectiveCamera(fov, W / H, .1, 400);
+  const margin = WIDE ? 76 : 8, frac = Math.max(.6, 1 - 2 * margin / W);
+  const pts = TREES.map(([x, z, s]) => [x, -5 + TALLEST * s, z]);
+  for (let i = 0; i < 48; i++) pts.push([Math.cos(i / 48 * TAU) * RAD, -5, Math.sin(i / 48 * TAU) * RAD]);
+  let d = 50, ty = -3;
+  for (let n = 0; n < 12; n++) {
+    probe.position.set(0, ty + d * e, d); probe.lookAt(0, ty, 0); probe.updateMatrixWorld();
+    const v = pts.map(p => new THREE.Vector3(...p).project(probe)), ys = v.map(q => q.y), lo = Math.min(...ys), hi = Math.max(...ys);
+    ty += (lo + hi) / 2 * d * t;
+    d *= Math.max(Math.max(...v.map(q => Math.abs(q.x))) / frac, (hi - lo) / 1.88);
+  }
+  return { d, ty, e, fov };
+}
 // Crystal tree: ice needles, three thin halos and gift boxes at the foot.
 const rings = (i, h) => {
   const m = i % 100;
@@ -313,11 +336,8 @@ renderer.setAnimationLoop(() => {
     for (let i = 0; i < cur.array.length; i++) if (i < limit) cur.array[i] += (to[i] - cur.array[i]) * k;
     cur.needsUpdate = true;
   }
-  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = (a === 1 ? .2 : a === 5 ? .32 : .45) * (small ? .65 : 1);
-  // Portrait screens are width-limited, so the forest gets taller instead of shrinking.
-  treeGroup.scale.y += ((a === 1 && cam.aspect < 1 ? 1.5 : 1) - treeGroup.scale.y) * k;
-  treeGroup.position.y = (treeGroup.scale.y - 1) * 3.2;
-  cloud.material.size = a === 1 ? .11 : .08;
+  star.visible = started && (a === 0 || a === 2 || a === 5); star.position.y = 5.1; bloom.strength = (a === 1 ? .38 : a === 5 ? .32 : .45) * (small ? .65 : 1);
+  cloud.material.size = a === 1 ? (WIDE ? .075 : .085) / Math.tan(cam.fov * Math.PI / 360) : .08;
   bows.forEach(b => { const u = b.userData, t = clock.elapsedTime, ang = u.a + t * .25, r = (1 - u.h) * 4 + 1.6;
     b.visible = started && a === 5 && time > u.h * 4;
     b.position.set(Math.cos(ang) * r, u.h * 10 - 4.5 + Math.sin(t + u.a) * .25, Math.sin(ang) * r); }); star.rotation.y = -treeGroup.rotation.y; star.scale.setScalar(1 + Math.sin(clock.elapsedTime * 3) * .06);
@@ -339,7 +359,10 @@ renderer.setAnimationLoop(() => {
   for (const s of snow) { const p = s.geometry.attributes.position; for (let i = 1; i < p.array.length; i += 3) { p.array[i] -= dt * s.userData.v; if (p.array[i] < -12) p.array[i] = 12; } p.needsUpdate = true; }
     
   back.visible = greet.visible; back.scale.copy(greet.scale); back.material.opacity = greet.material.opacity;
-  camDist += (fitDistance(a) - camDist) * k; cam.position.set(0, .5 + camDist * .12, camDist); cam.lookAt(0, .5, 0);
+  const view = a === 1 ? (forestFit ||= fitForest()) : { d: fitDistance(a), ty: .5, e: .12, fov: 55 };
+  camDist += (view.d - camDist) * k; camY += (view.ty - camY) * k; camElev += (view.e - camElev) * k;
+  cam.fov += (view.fov - cam.fov) * k; cam.updateProjectionMatrix();
+  cam.position.set(0, camY + camDist * camElev, camDist); cam.lookAt(0, camY, 0);
   fx.render();
   renderer.autoClear = false; renderer.clearDepth(); renderer.render(top, cam); renderer.autoClear = true;
   unwrap.hidden = !(started && a === 3 && photos.length && !leave && Math.cos(spin) > .8);
