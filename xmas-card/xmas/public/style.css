@@ -18,3 +18,5 @@ canvas{display:block;touch-action:none}
 #unwrap{position:fixed;translate:0 -100%;z-index:1;margin:0;padding:8px 16px;background:#b3202f;border-color:#e9c46a}
 #unwrap[hidden]{display:none}
 #bar button:disabled{opacity:.4;cursor:default}
+#preview{aspect-ratio:750/1105;max-width:360px;margin:8px auto;justify-content:flex-start;padding:calc(min(360px,100vw - 40px)*.3) 28px 0}
+#preview h2{margin:0 0 8px}
