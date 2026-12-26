@@ -192,7 +192,7 @@ renderer.domElement.addEventListener('pointerup', e => {
 });
 
 let px = 0, py = 0, hide;
-const wake = () => { $('#bar').classList.remove('hide'); clearTimeout(hide); hide = setTimeout(() => $('#bar').classList.add('hide'), 3000); };
+const wake = () => { $('#bar').classList.remove('hide'); clearTimeout(hide); if (matchMedia('(hover: hover) and (pointer: fine)').matches) hide = setTimeout(() => $('#bar').classList.add('hide'), 3000); };
 addEventListener('pointermove', e => { px = e.clientX / innerWidth - .5; py = e.clientY / innerHeight - .5; wake(); });
 addEventListener('pointerdown', wake); wake();
 const tilt = e => { if (e.gamma != null) { px = e.gamma / 90; py = (e.beta - 45) / 180; } };
